@@ -44,6 +44,16 @@ function Install-WithWinget($id, [string[]]$extra) {
       "--accept-source-agreements") + $extra)
 }
 
+Step "Espacio en disco"
+# Python, PostgreSQL y el programa ocupan cerca de 2 GB; los resultados crecen despues.
+$minimumGB = 3
+$drive = Get-PSDrive ($env:SystemDrive.TrimEnd(":"))
+$freeGB = [math]::Round($drive.Free / 1GB, 1)
+Write-Host "Libre en $($env:SystemDrive) $freeGB GB"
+if ($freeGB -lt $minimumGB) {
+  throw "Hacen falta al menos $minimumGB GB libres en $($env:SystemDrive). Libera espacio y vuelve a ejecutar."
+}
+
 Step "Python"
 $python = Find-Python
 if (-not $python) {
@@ -79,7 +89,16 @@ foreach ($folder in "src", "web") {
 }
 Copy-Item (Join-Path $package "uninstall.ps1") $InstallDir -Force
 $venv = Join-Path $InstallDir ".venv"
-if (-not (Test-Path "$venv\Scripts\python.exe")) { Invoke-Checked $python @("-m", "venv", $venv) }
+# Un intento interrumpido puede dejar un entorno a medias: se comprueba y se rehace.
+$venvPython = "$venv\Scripts\python.exe"
+$usable = $false
+if (Test-Path $venvPython) {
+  try { & $venvPython -c "import pip"; $usable = $LASTEXITCODE -eq 0 } catch {}
+}
+if (-not $usable) {
+  if (Test-Path $venv) { Remove-Item $venv -Recurse -Force }
+  Invoke-Checked $python @("-m", "venv", $venv)
+}
 Invoke-Checked "$venv\Scripts\python.exe" @("-m", "pip", "install", "--quiet",
   "--disable-pip-version-check", "-r", (Join-Path $package "requirements.txt"))
 

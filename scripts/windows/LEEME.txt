@@ -1,6 +1,6 @@
 NexoBio para Windows
 
-Requisitos: Windows 10 u 11 e internet durante la instalacion.
+Requisitos: Windows 10 u 11 e internet durante la instalacion, y al menos 3 GB libres en disco (se recomiendan 20 GB).
 
 Instalar o actualizar
 1. Descomprime el archivo en una carpeta.
