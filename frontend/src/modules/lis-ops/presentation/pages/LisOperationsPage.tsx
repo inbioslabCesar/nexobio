@@ -5,14 +5,18 @@ import { ActiveAlertsPanel } from '@/modules/lis-ops/presentation/components/Act
 import { DeadLetterPanel } from '@/modules/lis-ops/presentation/components/DeadLetterPanel'
 import { DispatchMetricsPanel } from '@/modules/lis-ops/presentation/components/DispatchMetricsPanel'
 import { GatewayOverview } from '@/modules/lis-ops/presentation/components/GatewayOverview'
-import { OperationsStatusBar } from '@/modules/lis-ops/presentation/components/OperationsStatusBar'
 import { OutboxAuditPanel } from '@/modules/lis-ops/presentation/components/OutboxAuditPanel'
 import { RecentMessagesPanel } from '@/modules/lis-ops/presentation/components/RecentMessagesPanel'
+import { ResultsPanel } from '@/modules/lis-ops/presentation/components/ResultsPanel'
+import { SystemStatus } from '@/modules/lis-ops/presentation/components/SystemStatus'
 import { useLisOperationsController } from '@/modules/lis-ops/presentation/hooks/useLisOperationsController'
+
+const REFRESH_MS = 10_000
 
 export function LisOperationsPage() {
   const {
     health,
+    equipment,
     metrics,
     activeAlerts,
     messageTraces,
@@ -21,8 +25,6 @@ export function LisOperationsPage() {
     selectedDeadLetterDetail,
     outboxAuditActions,
     lastDispatchResult,
-    lastRequeueResult,
-    lastBatchRequeueResult,
     lastUpdatedAt,
     loading,
     dispatching,
@@ -45,110 +47,99 @@ export function LisOperationsPage() {
     requeueDeadLetterAndDispatch,
     requeueDeadLetterBatchAndDispatch,
   } = useLisOperationsController()
-  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true)
-  const [autoRefreshSeconds, setAutoRefreshSeconds] = useState(15)
+  const [tab, setTab] = useState<'results' | 'support'>('results')
 
   useEffect(() => {
     void refresh()
+    const intervalId = window.setInterval(() => void refresh(), REFRESH_MS)
+    return () => window.clearInterval(intervalId)
   }, [refresh])
 
-  useEffect(() => {
-    if (!autoRefreshEnabled) {
-      return
-    }
-
-    const intervalMs = Math.max(5, autoRefreshSeconds) * 1000
-    const intervalId = window.setInterval(() => {
-      void refresh()
-    }, intervalMs)
-
-    return () => {
-      window.clearInterval(intervalId)
-    }
-  }, [autoRefreshEnabled, autoRefreshSeconds, refresh])
+  const changeTab = (next: 'results' | 'support') => {
+    clearMessageDetail()
+    setTab(next)
+  }
 
   return (
     <main className="ops-shell">
-      <header className="ops-hero">
-        <div>
-          <p className="kicker">NEXOBIO LIS HUB</p>
-          <h1>Centro de operaciones backend</h1>
-          <p>
-            Vista inicial para iniciar el frontend con foco operacional: salud del gateway, dispatch y
-            control de dead-letter.
-          </p>
-        </div>
-        <div className="hero-actions">
-          <button className="button button-ghost" type="button" onClick={() => void refresh()} disabled={loading}>
-            {loading ? 'Refrescando...' : 'Refrescar panel'}
+      <header className="app-header">
+        <h1>NexoBio</h1>
+        <nav className="tabs">
+          <button
+            type="button"
+            className={`button ${tab === 'results' ? 'button-primary' : 'button-ghost'}`}
+            onClick={() => changeTab('results')}
+          >
+            Resultados
           </button>
-          <small className="muted-text">API: {env.apiUrl}</small>
-        </div>
+          <button
+            type="button"
+            className={`button ${tab === 'support' ? 'button-primary' : 'button-ghost'}`}
+            onClick={() => changeTab('support')}
+          >
+            Soporte
+          </button>
+        </nav>
       </header>
 
-      {error && <p className="error-banner">{error}</p>}
+      <SystemStatus health={health} unreachable={error !== null} equipment={equipment} />
 
-      <OperationsStatusBar
-        health={health}
-        metrics={metrics}
-        activeAlerts={activeAlerts}
-        loading={loading}
-        autoRefreshEnabled={autoRefreshEnabled}
-        autoRefreshSeconds={autoRefreshSeconds}
-        onAutoRefreshEnabledChange={setAutoRefreshEnabled}
-        onAutoRefreshSecondsChange={setAutoRefreshSeconds}
-      />
-
-      <section className="ops-grid">
-        <GatewayOverview health={health} lastUpdatedAt={lastUpdatedAt} loading={loading} />
-        <DispatchMetricsPanel
-          metrics={metrics}
-          lastDispatchResult={lastDispatchResult}
-          dispatching={dispatching}
-          onDispatch={dispatchOutbox}
+      {tab === 'results' ? (
+        <ResultsPanel
+          items={messageTraces}
+          detail={selectedMessageDetail}
+          retrying={requeueDispatching}
+          onOpenDetail={loadMessageDetail}
+          onCloseDetail={clearMessageDetail}
+          onRetry={(recordId) => void requeueDeadLetterAndDispatch(recordId, 'usuario', 'reintento')}
         />
-      </section>
+      ) : (
+        <>
+          {error && <p className="error-banner">{error}</p>}
+          <p className="muted-text">Dirección del servidor: {env.apiUrl}</p>
 
-      <ActiveAlertsPanel
-        items={activeAlerts}
-        includeSuppressed={includeSuppressedAlerts}
-        onIncludeSuppressedChange={setIncludeSuppressedAlerts}
-      />
+          <section className="ops-grid">
+            <GatewayOverview health={health} lastUpdatedAt={lastUpdatedAt} loading={loading} />
+            <DispatchMetricsPanel
+              metrics={metrics}
+              lastDispatchResult={lastDispatchResult}
+              dispatching={dispatching}
+              onDispatch={dispatchOutbox}
+            />
+          </section>
 
-      <RecentMessagesPanel
-        items={messageTraces}
-        detail={selectedMessageDetail}
-        loadingDetail={loadingMessageDetail}
-        onOpenDetail={loadMessageDetail}
-        onCloseDetail={clearMessageDetail}
-      />
+          <RecentMessagesPanel
+            items={messageTraces}
+            detail={selectedMessageDetail}
+            loadingDetail={loadingMessageDetail}
+            onOpenDetail={loadMessageDetail}
+            onCloseDetail={clearMessageDetail}
+          />
 
-      {(lastRequeueResult || lastBatchRequeueResult) && (
-        <p className="muted-text">
-          {lastRequeueResult ? `Requeue item: ${lastRequeueResult.event_id}` : ''}
-          {lastRequeueResult && lastBatchRequeueResult ? ' | ' : ''}
-          {lastBatchRequeueResult
-            ? `Requeue batch: ${lastBatchRequeueResult.requeued} reencolados (limit ${lastBatchRequeueResult.limit})`
-            : ''}
-        </p>
+          <DeadLetterPanel
+            items={deadLetterItems}
+            detail={selectedDeadLetterDetail}
+            loadingDetail={loadingDeadLetterDetail}
+            requeueing={requeueing}
+            batchRequeueing={batchRequeueing}
+            requeueDispatching={requeueDispatching}
+            batchRequeueDispatching={batchRequeueDispatching}
+            onLoadDetail={loadDeadLetterDetail}
+            onRequeueItem={requeueDeadLetter}
+            onRequeueBatch={requeueDeadLetterBatch}
+            onRequeueAndDispatchItem={requeueDeadLetterAndDispatch}
+            onRequeueAndDispatchBatch={requeueDeadLetterBatchAndDispatch}
+          />
+
+          <ActiveAlertsPanel
+            items={activeAlerts}
+            includeSuppressed={includeSuppressedAlerts}
+            onIncludeSuppressedChange={setIncludeSuppressedAlerts}
+          />
+
+          <OutboxAuditPanel items={outboxAuditActions} />
+        </>
       )}
-
-      <DeadLetterPanel
-        items={deadLetterItems}
-        detail={selectedDeadLetterDetail}
-        loadingDetail={loadingDeadLetterDetail}
-        requeueing={requeueing}
-        batchRequeueing={batchRequeueing}
-        requeueDispatching={requeueDispatching}
-        batchRequeueDispatching={batchRequeueDispatching}
-        onLoadDetail={loadDeadLetterDetail}
-        onRequeueItem={requeueDeadLetter}
-        onRequeueBatch={requeueDeadLetterBatch}
-        onRequeueAndDispatchItem={requeueDeadLetterAndDispatch}
-        onRequeueAndDispatchBatch={requeueDeadLetterBatchAndDispatch}
-      />
-
-      <OutboxAuditPanel items={outboxAuditActions} />
     </main>
   )
 }

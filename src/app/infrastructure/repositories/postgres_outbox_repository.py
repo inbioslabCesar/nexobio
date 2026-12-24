@@ -146,6 +146,23 @@ class PostgresOutboxRepository(OutboxRepository):
                     (attempts, last_error, event_id),
                 )
 
+    def find_statuses(self, event_ids: list[str]) -> dict[str, str]:
+        if not event_ids:
+            return {}
+        with self._db.connection() as conn:
+            rows = conn.execute(
+                "SELECT event_id, status FROM outbox_events WHERE event_id = ANY(%s)",
+                (event_ids,),
+            ).fetchall()
+        return {cast(str, row[0]): cast(str, row[1]) for row in rows}
+
+    def count_blocked(self) -> int:
+        with self._db.connection() as conn:
+            row = conn.execute(
+                "SELECT count(*) FROM outbox_events WHERE status IN ('retry', 'held')"
+            ).fetchone()
+        return cast(int, row[0]) if row else 0
+
     def count_pending(self, now: datetime) -> int:
         with self._db.connection() as conn:
             with conn.cursor() as cursor:

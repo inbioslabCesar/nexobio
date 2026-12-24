@@ -22,46 +22,46 @@ export function DispatchMetricsPanel({
   onDispatch,
 }: Props) {
   return (
-    <section className="card" aria-label="Dispatch metrics">
+    <section className="card" aria-label="Envío al laboratorio">
       <header className="card-header">
-        <h2>Dispatch y latencia</h2>
-        <p>Control manual del outbox y lectura de salud de entrega.</p>
+        <h2>Envío al laboratorio</h2>
+        <p>Contadores desde que se encendió el servidor.</p>
       </header>
 
       <div className="button-row">
         <button className="button button-primary" type="button" onClick={() => void onDispatch()} disabled={dispatching}>
-          {dispatching ? 'Despachando...' : 'Despachar outbox ahora'}
+          {dispatching ? 'Enviando...' : 'Enviar pendientes ahora'}
         </button>
         {lastDispatchResult && (
           <p className="muted-text">
-            Ultimo lote: sent {lastDispatchResult.dispatched}, retried {lastDispatchResult.retried}, dead-letter {lastDispatchResult.dead_lettered}
+            Último envío: {lastDispatchResult.dispatched} enviados, {lastDispatchResult.retried} para reintentar, {lastDispatchResult.dead_lettered} no enviados
           </p>
         )}
       </div>
 
       <div className="metrics-grid">
         <article>
-          <span className="label">Attempts</span>
+          <span className="label">Intentos</span>
           <strong>{metrics?.dispatch_attempts_total ?? '--'}</strong>
         </article>
         <article>
-          <span className="label">Sent</span>
+          <span className="label">Enviados</span>
           <strong>{metrics?.dispatch_sent_total ?? '--'}</strong>
         </article>
         <article>
-          <span className="label">Retried</span>
+          <span className="label">Reintentos</span>
           <strong>{metrics?.dispatch_retried_total ?? '--'}</strong>
         </article>
         <article>
-          <span className="label">Dead-lettered</span>
+          <span className="label">No enviados</span>
           <strong>{metrics?.dispatch_dead_lettered_total ?? '--'}</strong>
         </article>
         <article>
-          <span className="label">Latency avg</span>
+          <span className="label">Demora media</span>
           <strong>{formatMs(metrics?.dispatch_latency_avg_ms ?? null)}</strong>
         </article>
         <article>
-          <span className="label">Latency max</span>
+          <span className="label">Demora máxima</span>
           <strong>{formatMs(metrics?.dispatch_latency_max_ms ?? null)}</strong>
         </article>
       </div>
