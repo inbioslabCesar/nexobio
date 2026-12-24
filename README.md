@@ -265,3 +265,19 @@ npm run dev
 ```
 
 URL local por defecto: http://127.0.0.1:5173
+
+## Analyzer drivers
+
+Each instrument profile names a `driver` that maps one analyzer dialect to a common result model
+(`GET /integrations/lis/messages/{record_id}` returns it in `result`). Profiles are matched by
+MSH-3 and MSH-4; the catch-all profile only applies when no specific one matches.
+
+| Driver | Sends (MSH-3 / MSH-4) |
+|---|---|
+| `hemax53-hemax5` | B&E / HEMAX5 |
+| `hemax53-ha5000` | Biotoo / HA-5000 |
+| `hl7-generic` | any other HL7 2.3.1 sender |
+
+To add another HL7 analyzer, add its field map in `src/app/infrastructure/drivers/registry.py` and
+register a profile that uses it. Analyzers that speak ASTM, serial or DICOM are not supported yet:
+they need a new transport and parser.

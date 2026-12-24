@@ -13,3 +13,4 @@ class InstrumentProfile:
     outbound_transport: str = "none"
     outbound_target: str | None = None
     outbound_timeout_seconds: float = 5.0
+    driver: str = ""
