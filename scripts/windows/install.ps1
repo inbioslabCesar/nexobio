@@ -92,7 +92,8 @@ $venv = Join-Path $InstallDir ".venv"
 # Un intento interrumpido puede dejar un entorno a medias: se comprueba y se rehace.
 $venvPython = "$venv\Scripts\python.exe"
 $usable = $false
-if (Test-Path $venvPython) {
+# pythonw.exe es el que usa el arranque automatico: sin el, el entorno no sirve.
+if ((Test-Path $venvPython) -and (Test-Path "$venv\Scripts\pythonw.exe")) {
   try { & $venvPython -c "import pip"; $usable = $LASTEXITCODE -eq 0 } catch {}
 }
 if (-not $usable) {
@@ -174,7 +175,12 @@ foreach ($attempt in 1..30) {
   Start-Sleep -Seconds 2
   try { $health = Invoke-RestMethod "http://127.0.0.1:$ApiPort/integrations/lis/health"; break } catch {}
 }
-if (-not $health) { throw "NexoBio no respondio. Revisa $DataDir\logs\nexobio.log" }
+if (-not $health) {
+  $result = (Get-ScheduledTaskInfo $taskName).LastTaskResult
+  $log = "$DataDir\logs\nexobio.log"
+  if (Test-Path $log) { Get-Content $log -Tail 15 }
+  throw "NexoBio no respondio (resultado de la tarea: $result). Registro: $log"
+}
 if (-not $health.mllp_running) { throw "NexoBio responde pero no esta escuchando a los equipos." }
 
 Write-Host "`nNexoBio quedo instalado y arrancara solo al encender la computadora." -ForegroundColor Green
