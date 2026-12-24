@@ -88,6 +88,29 @@ class PostgresDatabase:
                 )
                 cursor.execute(
                     """
+                    ALTER TABLE lab_messages ADD COLUMN IF NOT EXISTS fingerprint TEXT NULL
+                    """
+                )
+                cursor.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_lab_messages_fingerprint
+                        ON lab_messages (fingerprint)
+                    """
+                )
+                cursor.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS equipment (
+                        equipment_id TEXT PRIMARY KEY,
+                        profile_id TEXT NOT NULL,
+                        address TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        first_seen_at TIMESTAMPTZ NOT NULL,
+                        last_seen_at TIMESTAMPTZ NOT NULL
+                    )
+                    """
+                )
+                cursor.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS outbox_events (
                         event_id TEXT PRIMARY KEY,
                         topic TEXT NOT NULL,

@@ -281,3 +281,23 @@ MSH-3 and MSH-4; the catch-all profile only applies when no specific one matches
 To add another HL7 analyzer, add its field map in `src/app/infrastructure/drivers/registry.py` and
 register a profile that uses it. Analyzers that speak ASTM, serial or DICOM are not supported yet:
 they need a new transport and parser.
+
+## Sending results to a LIS API
+
+Set `OUTBOX_TRANSPORT=api` to send each patient run as brand-independent JSON.
+
+| Variable | Meaning |
+| --- | --- |
+| `OUTBOX_API_URL` | Endpoint; `https` is required unless it is on this computer |
+| `OUTBOX_API_KEY` | Sent in the `X-Lis-Key` header |
+| `OUTBOX_DISPATCH_INTERVAL_SECONDS` | Must be above 0 to send automatically |
+| `OUTBOX_HOLD_SECONDS` | Wait before retrying a held result (default 300) |
+
+The destination answers `{"ok": true}` to confirm. `401`, `402` or `403` keep the result
+on hold, `422` moves it to dead letter, and anything else is retried without limit.
+
+The payload has no patient name or document. `muestra_valida` is true when the sample ID
+is an order code: `9`, the order number in 8 digits and a Luhn check digit.
+
+A run sent twice by the analyzer is stored and delivered once. `GET /integrations/lis/equipment`
+lists the analyzers seen, one per model and network address, so give each a fixed IP.

@@ -23,8 +23,9 @@ class PostgresLabMessageRepository(LabMessageRepository):
                         message_type,
                         trigger_event,
                         received_at,
-                        raw_payload
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                        raw_payload,
+                        fingerprint
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         record.record_id,
@@ -35,6 +36,7 @@ class PostgresLabMessageRepository(LabMessageRepository):
                         record.trigger_event,
                         record.received_at,
                         record.raw_payload,
+                        record.fingerprint or None,
                     ),
                 )
         return record
@@ -113,6 +115,14 @@ class PostgresLabMessageRepository(LabMessageRepository):
             received_at=cast(datetime, row[6]),
             raw_payload=cast(str, row[7]),
         )
+
+    def find_by_fingerprint(self, fingerprint: str) -> LabMessageRecord | None:
+        with self._db.connection() as conn:
+            row = conn.execute(
+                "SELECT record_id FROM lab_messages WHERE fingerprint = %s LIMIT 1",
+                (fingerprint,),
+            ).fetchone()
+        return self.get_by_id(cast(str, row[0])) if row is not None else None
 
     def count(self) -> int:
         with self._db.connection() as conn:

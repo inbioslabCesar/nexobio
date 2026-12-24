@@ -95,9 +95,17 @@ class ProfileOutboxDispatcher(OutboxDispatcher):
             ack_frame = self._read_frame(conn)
 
         try:
-            _ = deframe_mllp(ack_frame, encoding=self._charset)
+            ack = deframe_mllp(ack_frame, encoding=self._charset)
         except MalformedHl7MessageError as exc:
             raise RuntimeError("invalid ACK frame returned by target") from exc
+
+        segments = ack.replace("\n", "\r").split("\r")
+        msa = next((s.split("|") for s in segments if s.startswith("MSA|")), None)
+        if msa is None:
+            raise RuntimeError("target ACK has no MSA segment")
+        if msa[1] not in ("AA", "CA"):
+            detail = msa[3] if len(msa) > 3 else ""
+            raise RuntimeError(f"target rejected the message: {msa[1]} {detail}".strip())
 
     def _read_frame(self, conn: socket.socket) -> bytes:
         data = b""

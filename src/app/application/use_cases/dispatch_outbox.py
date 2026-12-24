@@ -2,6 +2,11 @@ from datetime import timedelta
 from time import perf_counter
 
 from app.application.dto.outbox_dto import DispatchOutboxResultDTO
+from app.domain.exceptions import (
+    DispatchHeldError,
+    DispatchRejectedError,
+    DispatchUnavailableError,
+)
 from app.domain.repositories.instrument_profile_repository import (
     InstrumentProfileRepository,
 )
@@ -9,6 +14,8 @@ from app.domain.repositories.outbox_repository import OutboxRepository
 from app.domain.services.clock import Clock
 from app.domain.services.metrics_collector import MetricsCollector
 from app.domain.services.outbox_dispatcher import OutboxDispatcher
+
+MAX_BACKOFF_SECONDS = 300
 
 
 class DispatchOutboxUseCase:
@@ -20,11 +27,13 @@ class DispatchOutboxUseCase:
         profile_repository: InstrumentProfileRepository,
         default_transport: str,
         metrics_collector: MetricsCollector | None = None,
+        hold_seconds: int = 300,
     ) -> None:
         self._repository = repository
         self._dispatcher = dispatcher
         self._clock = clock
         self._metrics_collector = metrics_collector
+        self._hold_seconds = max(1, hold_seconds)
         self._profile_repository = profile_repository
         self._default_transport = default_transport.strip().lower() or "unknown"
 
@@ -80,10 +89,20 @@ class DispatchOutboxUseCase:
                         profile_id=profile_id,
                         transport=self._transport_label_from_topic(event.topic),
                     )
+            except DispatchHeldError as exc:
+                self._repository.mark_held(
+                    event_id=event.event_id,
+                    last_error=str(exc)[:1000],
+                    next_attempt_at=self._clock.now() + timedelta(seconds=self._hold_seconds),
+                )
             except Exception as exc:
                 attempts = event.attempts + 1
                 error_text = str(exc)[:1000]
-                if attempts >= clean_max_attempts:
+                give_up = isinstance(exc, DispatchRejectedError) or (
+                    attempts >= clean_max_attempts
+                    and not isinstance(exc, DispatchUnavailableError)
+                )
+                if give_up:
                     self._repository.mark_dead_letter(
                         event_id=event.event_id,
                         attempts=attempts,
@@ -99,7 +118,10 @@ class DispatchOutboxUseCase:
                         )
                     continue
 
-                backoff_seconds = clean_retry_base_seconds * (2 ** max(attempts - 1, 0))
+                backoff_seconds = min(
+                    clean_retry_base_seconds * (2 ** min(max(attempts - 1, 0), 16)),
+                    MAX_BACKOFF_SECONDS,
+                )
                 self._repository.mark_retry(
                     event_id=event.event_id,
                     attempts=attempts,

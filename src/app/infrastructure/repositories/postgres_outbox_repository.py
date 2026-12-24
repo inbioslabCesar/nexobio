@@ -27,6 +27,7 @@ class PostgresOutboxRepository(OutboxRepository):
                         last_error,
                         sent_at
                     ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (event_id) DO NOTHING
                     """,
                     (
                         event.event_id,
@@ -61,7 +62,7 @@ class PostgresOutboxRepository(OutboxRepository):
                         last_error,
                         sent_at
                     FROM outbox_events
-                    WHERE status IN ('pending', 'retry')
+                    WHERE status IN ('pending', 'retry', 'held')
                       AND next_attempt_at <= %s
                     ORDER BY created_at ASC
                     LIMIT %s
@@ -120,6 +121,17 @@ class PostgresOutboxRepository(OutboxRepository):
                     (attempts, last_error, next_attempt_at, event_id),
                 )
 
+    def mark_held(self, event_id: str, last_error: str, next_attempt_at: datetime) -> None:
+        with self._db.connection() as conn:
+            conn.execute(
+                """
+                UPDATE outbox_events
+                SET status = 'held', last_error = %s, next_attempt_at = %s
+                WHERE event_id = %s
+                """,
+                (last_error, next_attempt_at, event_id),
+            )
+
     def mark_dead_letter(self, event_id: str, attempts: int, last_error: str) -> None:
         with self._db.connection() as conn:
             with conn.cursor() as cursor:
@@ -141,7 +153,7 @@ class PostgresOutboxRepository(OutboxRepository):
                     """
                     SELECT COUNT(*)
                     FROM outbox_events
-                    WHERE status IN ('pending', 'retry')
+                    WHERE status IN ('pending', 'retry', 'held')
                       AND next_attempt_at <= %s
                     """,
                     (now,),

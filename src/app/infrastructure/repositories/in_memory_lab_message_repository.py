@@ -21,5 +21,8 @@ class InMemoryLabMessageRepository(LabMessageRepository):
                 return record
         return None
 
+    def find_by_fingerprint(self, fingerprint: str) -> LabMessageRecord | None:
+        return next((r for r in self._records if r.fingerprint == fingerprint), None)
+
     def count(self) -> int:
         return len(self._records)

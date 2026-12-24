@@ -27,13 +27,18 @@ from app.application.use_cases.requeue_dead_letter_outbox import RequeueDeadLett
 from app.application.use_cases.requeue_dead_letter_outbox_batch import (
     RequeueDeadLetterOutboxBatchUseCase,
 )
+from app.domain.entities.equipment import Equipment
 from app.domain.entities.instrument_profile import InstrumentProfile
+from app.domain.repositories.equipment_repository import EquipmentRepository
 from app.domain.repositories.instrument_profile_repository import InstrumentProfileRepository
 from app.domain.repositories.lab_message_repository import LabMessageRepository
 from app.domain.repositories.outbox_repository import OutboxRepository
 from app.domain.services.outbox_dispatcher import OutboxDispatcher
 from app.infrastructure.drivers.registry import StaticDriverRegistry
 from app.infrastructure.persistence.postgres import PostgresDatabase
+from app.infrastructure.repositories.in_memory_equipment_repository import (
+    InMemoryEquipmentRepository,
+)
 from app.infrastructure.repositories.in_memory_instrument_profile_repository import (
     InMemoryInstrumentProfileRepository,
 )
@@ -42,6 +47,9 @@ from app.infrastructure.repositories.in_memory_lab_message_repository import (
 )
 from app.infrastructure.repositories.in_memory_outbox_repository import InMemoryOutboxRepository
 from app.infrastructure.repositories.in_memory_task_repository import InMemoryTaskRepository
+from app.infrastructure.repositories.postgres_equipment_repository import (
+    PostgresEquipmentRepository,
+)
 from app.infrastructure.repositories.postgres_instrument_profile_repository import (
     PostgresInstrumentProfileRepository,
 )
@@ -49,11 +57,13 @@ from app.infrastructure.repositories.postgres_lab_message_repository import (
     PostgresLabMessageRepository,
 )
 from app.infrastructure.repositories.postgres_outbox_repository import PostgresOutboxRepository
+from app.infrastructure.services.api_outbox_dispatcher import ApiOutboxDispatcher
 from app.infrastructure.services.hl7_ack_builder import Hl7AckBuilder
 from app.infrastructure.services.http_outbox_dispatcher import HttpOutboxDispatcher
 from app.infrastructure.services.in_memory_metrics_collector import InMemoryMetricsCollector
 from app.infrastructure.services.noop_outbox_dispatcher import NoopOutboxDispatcher
 from app.infrastructure.services.profile_outbox_dispatcher import ProfileOutboxDispatcher
+from app.infrastructure.services.result_payload import build_result_payload
 from app.infrastructure.services.simple_hl7_parser import SimpleHl7Parser
 from app.infrastructure.services.system_clock import SystemClock
 from app.infrastructure.services.uuid_generator import UuidGenerator
@@ -110,6 +120,9 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DB_POOL_MAX_SIZE = int(os.getenv("DB_POOL_MAX_SIZE", "10"))
 OUTBOX_TRANSPORT = os.getenv("OUTBOX_TRANSPORT", "none").strip().lower()
 OUTBOX_HTTP_URL = os.getenv("OUTBOX_HTTP_URL", "").strip()
+OUTBOX_API_URL = os.getenv("OUTBOX_API_URL", "").strip()
+OUTBOX_API_KEY = os.getenv("OUTBOX_API_KEY", "").strip()
+OUTBOX_HOLD_SECONDS = int(os.getenv("OUTBOX_HOLD_SECONDS", "300"))
 OUTBOX_HTTP_TIMEOUT_SECONDS = float(os.getenv("OUTBOX_HTTP_TIMEOUT_SECONDS", "5"))
 OUTBOX_MAX_ACK_BYTES = int(os.getenv("OUTBOX_MAX_ACK_BYTES", str(1024 * 1024)))
 OUTBOX_DISPATCH_INTERVAL_SECONDS = int(os.getenv("OUTBOX_DISPATCH_INTERVAL_SECONDS", "0"))
@@ -380,16 +393,19 @@ postgres_db: PostgresDatabase | None = None
 profile_repository: InstrumentProfileRepository
 lab_message_repository: LabMessageRepository
 outbox_repository: OutboxRepository
+equipment_repository: EquipmentRepository
 
 if DATABASE_URL:
     postgres_db = PostgresDatabase(dsn=DATABASE_URL, pool_max_size=DB_POOL_MAX_SIZE)
     profile_repository = PostgresInstrumentProfileRepository(db=postgres_db)
     lab_message_repository = PostgresLabMessageRepository(db=postgres_db)
     outbox_repository = PostgresOutboxRepository(db=postgres_db)
+    equipment_repository = PostgresEquipmentRepository(db=postgres_db)
 else:
     profile_repository = InMemoryInstrumentProfileRepository()
     lab_message_repository = InMemoryLabMessageRepository()
     outbox_repository = InMemoryOutboxRepository()
+    equipment_repository = InMemoryEquipmentRepository()
 
 
 def _default_profiles() -> list[InstrumentProfile]:
@@ -455,6 +471,16 @@ def _build_outbox_dispatcher() -> OutboxDispatcher:
             max_ack_bytes=OUTBOX_MAX_ACK_BYTES,
         )
 
+    if OUTBOX_TRANSPORT == "api":
+        # Fail at start-up rather than silently dropping every result.
+        if not OUTBOX_API_URL or not OUTBOX_API_KEY:
+            raise RuntimeError("OUTBOX_TRANSPORT=api needs OUTBOX_API_URL and OUTBOX_API_KEY")
+        return ApiOutboxDispatcher(
+            url=OUTBOX_API_URL,
+            api_key=OUTBOX_API_KEY,
+            timeout_seconds=OUTBOX_HTTP_TIMEOUT_SECONDS,
+        )
+
     if OUTBOX_TRANSPORT == "http" and OUTBOX_HTTP_URL:
         return HttpOutboxDispatcher(
             endpoint=OUTBOX_HTTP_URL,
@@ -465,7 +491,7 @@ def _build_outbox_dispatcher() -> OutboxDispatcher:
 
 outbox_dispatcher = _build_outbox_dispatcher()
 outbox_enabled = (OUTBOX_TRANSPORT == "http" and bool(OUTBOX_HTTP_URL)) or (
-    OUTBOX_TRANSPORT == "profile"
+    OUTBOX_TRANSPORT in {"profile", "api"}
 )
 
 receive_lab_message_use_case = ReceiveLabMessageUseCase(
@@ -478,6 +504,8 @@ receive_lab_message_use_case = ReceiveLabMessageUseCase(
     clock=clock,
     outbox_repository=outbox_repository,
     metrics_collector=metrics_collector,
+    equipment_repository=equipment_repository,
+    payload_builder=build_result_payload if OUTBOX_TRANSPORT == "api" else None,
 )
 list_lab_messages_use_case = ListLabMessagesUseCase(repository=lab_message_repository)
 get_lab_message_detail_use_case = GetLabMessageDetailUseCase(
@@ -494,6 +522,7 @@ dispatch_outbox_use_case = DispatchOutboxUseCase(
     profile_repository=profile_repository,
     default_transport=OUTBOX_TRANSPORT,
     metrics_collector=metrics_collector,
+    hold_seconds=OUTBOX_HOLD_SECONDS,
 )
 list_dead_letter_outbox_use_case = ListDeadLetterOutboxUseCase(repository=outbox_repository)
 get_dead_letter_outbox_detail_use_case = GetDeadLetterOutboxDetailUseCase(
@@ -537,7 +566,11 @@ def _dispatch_outbox_once() -> DispatchOutboxResponse:
 
 async def _outbox_loop(stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
-        await asyncio.to_thread(_dispatch_outbox_once)
+        try:
+            await asyncio.to_thread(_dispatch_outbox_once)
+        except Exception:
+            # A database hiccup must not stop deliveries until the next restart.
+            api_logger.exception("outbox dispatch cycle failed")
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=OUTBOX_DISPATCH_INTERVAL_SECONDS)
         except TimeoutError:
@@ -703,6 +736,11 @@ def prometheus_metrics() -> PlainTextResponse:
         _to_prometheus_metrics(),
         media_type="text/plain; version=0.0.4; charset=utf-8",
     )
+
+
+@app.get("/integrations/lis/equipment", response_model=list[Equipment])
+def list_lis_equipment() -> list[Equipment]:
+    return equipment_repository.list_all()
 
 
 @app.get("/integrations/lis/messages", response_model=list[LabMessageResponse])
