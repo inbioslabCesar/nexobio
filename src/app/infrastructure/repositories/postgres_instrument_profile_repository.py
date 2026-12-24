@@ -2,6 +2,7 @@ from typing import cast
 
 from app.domain.entities.instrument_profile import InstrumentProfile
 from app.domain.repositories.instrument_profile_repository import InstrumentProfileRepository
+from app.domain.services.profile_matching import select_profile
 from app.infrastructure.persistence.postgres import PostgresDatabase
 
 
@@ -26,8 +27,9 @@ class PostgresInstrumentProfileRepository(InstrumentProfileRepository):
                         outbound_transport,
                         outbound_target,
                         outbound_timeout_seconds,
-                        updated_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                        updated_at,
+                        driver
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
                     ON CONFLICT (profile_id) DO UPDATE SET
                         name = EXCLUDED.name,
                         sender_application = EXCLUDED.sender_application,
@@ -38,7 +40,8 @@ class PostgresInstrumentProfileRepository(InstrumentProfileRepository):
                         outbound_transport = EXCLUDED.outbound_transport,
                         outbound_target = EXCLUDED.outbound_target,
                         outbound_timeout_seconds = EXCLUDED.outbound_timeout_seconds,
-                        updated_at = NOW()
+                        updated_at = NOW(),
+                        driver = EXCLUDED.driver
                     """,
                     (
                         profile.profile_id,
@@ -51,6 +54,7 @@ class PostgresInstrumentProfileRepository(InstrumentProfileRepository):
                         profile.outbound_transport,
                         profile.outbound_target,
                         profile.outbound_timeout_seconds,
+                        profile.driver,
                     ),
                 )
 
@@ -69,7 +73,8 @@ class PostgresInstrumentProfileRepository(InstrumentProfileRepository):
                         supported_message_types,
                         outbound_transport,
                         outbound_target,
-                        outbound_timeout_seconds
+                        outbound_timeout_seconds,
+                        driver
                     FROM instrument_profiles
                     ORDER BY profile_id
                     """
@@ -90,6 +95,7 @@ class PostgresInstrumentProfileRepository(InstrumentProfileRepository):
                 outbound_transport=cast(str, row[7]),
                 outbound_target=cast(str | None, row[8]),
                 outbound_timeout_seconds=cast(float, row[9]),
+                driver=cast(str, row[10]),
             )
             for row in rows
         ]
@@ -109,7 +115,8 @@ class PostgresInstrumentProfileRepository(InstrumentProfileRepository):
                         supported_message_types,
                         outbound_transport,
                         outbound_target,
-                        outbound_timeout_seconds
+                        outbound_timeout_seconds,
+                        driver
                     FROM instrument_profiles
                     WHERE profile_id = %s
                     """,
@@ -131,6 +138,7 @@ class PostgresInstrumentProfileRepository(InstrumentProfileRepository):
             outbound_transport=cast(str, row[7]),
             outbound_target=cast(str | None, row[8]),
             outbound_timeout_seconds=cast(float, row[9]),
+            driver=cast(str, row[10]),
         )
 
     def find_matching(
@@ -153,31 +161,30 @@ class PostgresInstrumentProfileRepository(InstrumentProfileRepository):
                         supported_message_types,
                         outbound_transport,
                         outbound_target,
-                        outbound_timeout_seconds
+                        outbound_timeout_seconds,
+                        driver
                     FROM instrument_profiles
                     ORDER BY updated_at DESC
                     """
                 )
                 rows = cursor.fetchall()
 
-        for row in rows:
-            supported_types = tuple(value for value in cast(str, row[6]).split(",") if value)
-            profile = InstrumentProfile(
+        profiles = [
+            InstrumentProfile(
                 profile_id=cast(str, row[0]),
                 name=cast(str, row[1]),
                 sender_application=cast(str | None, row[2]),
                 sender_facility=cast(str | None, row[3]),
                 hl7_version=cast(str, row[4]),
                 charset=cast(str, row[5]),
-                supported_message_types=supported_types,
+                supported_message_types=tuple(
+                    value for value in cast(str, row[6]).split(",") if value
+                ),
                 outbound_transport=cast(str, row[7]),
                 outbound_target=cast(str | None, row[8]),
                 outbound_timeout_seconds=cast(float, row[9]),
+                driver=cast(str, row[10]),
             )
-            app_ok = profile.sender_application in (None, "", sender_application)
-            facility_ok = profile.sender_facility in (None, "", sender_facility)
-            type_ok = not supported_types or message_type in supported_types
-            if app_ok and facility_ok and type_ok:
-                return profile
-
-        return None
+            for row in rows
+        ]
+        return select_profile(profiles, sender_application, sender_facility, message_type)
