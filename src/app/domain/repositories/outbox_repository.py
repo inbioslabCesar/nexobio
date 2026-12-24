@@ -38,6 +38,15 @@ class OutboxRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def find_statuses(self, event_ids: list[str]) -> dict[str, str]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def count_blocked(self) -> int:
+        """Events that failed at least once and are still waiting to be delivered."""
+        raise NotImplementedError
+
+    @abstractmethod
     def count_pending(self, now: datetime) -> int:
         raise NotImplementedError
 

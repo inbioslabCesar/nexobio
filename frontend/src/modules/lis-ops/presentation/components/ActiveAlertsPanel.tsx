@@ -70,17 +70,17 @@ export function ActiveAlertsPanel({
   }, [items, search, severityFilter])
 
   return (
-    <section className="card" aria-label="Active alerts">
+    <section className="card" aria-label="Alertas del servidor">
       <header className="card-header">
-        <h2>Alertas activas</h2>
-        <p>Estado actual de Alertmanager para control rapido desde frontend.</p>
+        <h2>Alertas del servidor</h2>
+        <p>Solo aparecen si está instalado Alertmanager.</p>
       </header>
 
       <div className="alerts-toolbar">
         <div className="counter-row">
           <span className="counter-chip">Activas: {counters.active}</span>
           <span className="counter-chip">Suprimidas: {counters.suppressed}</span>
-          <span className="counter-chip counter-chip-critical">Critical: {counters.critical}</span>
+          <span className="counter-chip counter-chip-critical">Críticas: {counters.critical}</span>
         </div>
 
         <label className="checkbox-row">
@@ -102,13 +102,13 @@ export function ActiveAlertsPanel({
           }
         >
           <option value="all">Todas las severidades</option>
-          <option value="critical">Solo critical</option>
-          <option value="warning">Solo warning</option>
-          <option value="info">Solo info</option>
+          <option value="critical">Solo críticas</option>
+          <option value="warning">Solo advertencias</option>
+          <option value="info">Solo informativas</option>
         </select>
         <input
           className="input"
-          placeholder="Buscar por alerta, resumen o receiver"
+          placeholder="Buscar por alerta, resumen o destinatario"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -125,7 +125,7 @@ export function ActiveAlertsPanel({
                 <th>Estado</th>
                 <th>Alerta</th>
                 <th>Resumen</th>
-                <th>Receiver</th>
+                <th>Destinatario</th>
                 <th>Inicio</th>
               </tr>
             </thead>

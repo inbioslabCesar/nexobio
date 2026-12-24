@@ -507,7 +507,13 @@ receive_lab_message_use_case = ReceiveLabMessageUseCase(
     equipment_repository=equipment_repository,
     payload_builder=build_result_payload if OUTBOX_TRANSPORT == "api" else None,
 )
-list_lab_messages_use_case = ListLabMessagesUseCase(repository=lab_message_repository)
+list_lab_messages_use_case = ListLabMessagesUseCase(
+    repository=lab_message_repository,
+    profile_repository=profile_repository,
+    parser=hl7_parser,
+    drivers=instrument_drivers,
+    outbox_repository=outbox_repository,
+)
 get_lab_message_detail_use_case = GetLabMessageDetailUseCase(
     repository=lab_message_repository,
     profile_repository=profile_repository,
@@ -689,6 +695,8 @@ def lis_gateway_health() -> LisGatewayHealthResponse:
         messages_count=lab_message_repository.count(),
         outbox_pending=outbox_repository.count_pending(now=now),
         outbox_dead_letter=outbox_repository.count_dead_letter(),
+        delivery_enabled=outbox_enabled,
+        delivery_blocked=outbox_repository.count_blocked(),
     )
 
 
@@ -755,6 +763,11 @@ def list_lis_messages(limit: int = 50) -> list[LabMessageResponse]:
             message_type=dto.message_type,
             trigger_event=dto.trigger_event,
             received_at=dto.received_at,
+            kind=dto.kind,
+            sample_id=dto.sample_id,
+            results_count=dto.results_count,
+            abnormal_count=dto.abnormal_count,
+            delivery=dto.delivery,
         )
         for dto in dtos
     ]

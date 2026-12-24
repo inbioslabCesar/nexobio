@@ -1,6 +1,7 @@
 import { env } from '@/core/config/env'
 import { HttpClient } from '@/core/http/httpClient'
 import type { DispatchOutboxResult } from '@/modules/lis-ops/domain/entities/DispatchOutboxResult'
+import type { LisEquipment } from '@/modules/lis-ops/domain/entities/LisEquipment'
 import type { LisActiveAlert } from '@/modules/lis-ops/domain/entities/LisActiveAlert'
 import type { LisGatewayHealth } from '@/modules/lis-ops/domain/entities/LisGatewayHealth'
 import type { LisGatewayMetrics } from '@/modules/lis-ops/domain/entities/LisGatewayMetrics'
@@ -22,6 +23,10 @@ export class HttpLisOperationsRepository implements LisOperationsRepository {
 
   async getHealth(): Promise<LisGatewayHealth> {
     return this.httpClient.get<LisGatewayHealth>('/integrations/lis/health')
+  }
+
+  async listEquipment(): Promise<LisEquipment[]> {
+    return this.httpClient.get<LisEquipment[]>('/integrations/lis/equipment')
   }
 
   async getMetrics(): Promise<LisGatewayMetrics> {

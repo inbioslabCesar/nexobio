@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from app.application.use_cases.dispatch_outbox import DispatchOutboxUseCase
+from app.application.use_cases.list_lab_messages import ListLabMessagesUseCase
 from app.application.use_cases.receive_lab_message import ReceiveLabMessageUseCase
 from app.domain.exceptions import (
     DispatchHeldError,
@@ -150,3 +151,31 @@ def test_api_accepts_only_an_explicit_confirmation() -> None:
 def test_api_requires_https_outside_this_computer() -> None:
     with pytest.raises(ValueError):
         ApiOutboxDispatcher("http://example.com/r", "key", 3)
+
+
+def test_message_list_summarizes_the_result_and_its_delivery() -> None:
+    use_case, repositories = _station()
+    saved = use_case.execute(RUN.format(stamp="20261224020000"), "('192.168.50.2', 1)")
+    listing = ListLabMessagesUseCase(
+        repository=repositories["messages"],
+        profile_repository=use_case._profile_repository,
+        parser=use_case._parser,
+        drivers=StaticDriverRegistry(),
+        outbox_repository=repositories["outbox"],
+    )
+
+    (row,) = listing.execute(10)
+    assert (row.kind, row.sample_id, row.results_count, row.abnormal_count) == (
+        "patient",
+        "9000001231",
+        1,
+        0,
+    )
+    assert row.delivery == "waiting"
+    assert repositories["outbox"].count_blocked() == 0
+
+    now = use_case._clock.now()
+    repositories["outbox"].mark_held(saved.message.record_id, "402", now)
+    assert repositories["outbox"].count_blocked() == 1
+    repositories["outbox"].mark_sent(saved.message.record_id, now)
+    assert listing.execute(10)[0].delivery == "sent"

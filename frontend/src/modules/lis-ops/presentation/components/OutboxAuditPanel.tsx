@@ -10,10 +10,10 @@ function formatDate(value: string): string {
 
 export function OutboxAuditPanel({ items }: Props) {
   return (
-    <section className="card" aria-label="Outbox audit">
+    <section className="card" aria-label="Historial de reintentos">
       <header className="card-header">
-        <h2>Auditoria de outbox</h2>
-        <p>Ultimas acciones de requeue para trazabilidad operativa.</p>
+        <h2>Historial de reintentos</h2>
+        <p>Quién reintentó un envío y cuándo.</p>
       </header>
 
       {!items.length ? (
@@ -24,11 +24,11 @@ export function OutboxAuditPanel({ items }: Props) {
             <thead>
               <tr>
                 <th>Fecha</th>
-                <th>Accion</th>
-                <th>Actor</th>
+                <th>Acción</th>
+                <th>Quién</th>
                 <th>Afectados</th>
-                <th>Event</th>
-                <th>Profile</th>
+                <th>Resultado</th>
+                <th>Equipo</th>
               </tr>
             </thead>
             <tbody>

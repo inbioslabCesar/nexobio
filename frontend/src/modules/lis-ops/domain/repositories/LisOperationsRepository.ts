@@ -1,4 +1,5 @@
 import type { DispatchOutboxResult } from '@/modules/lis-ops/domain/entities/DispatchOutboxResult'
+import type { LisEquipment } from '@/modules/lis-ops/domain/entities/LisEquipment'
 import type { LisActiveAlert } from '@/modules/lis-ops/domain/entities/LisActiveAlert'
 import type { LisGatewayHealth } from '@/modules/lis-ops/domain/entities/LisGatewayHealth'
 import type { LisGatewayMetrics } from '@/modules/lis-ops/domain/entities/LisGatewayMetrics'
@@ -12,6 +13,7 @@ import type { RequeueDeadLetterResult } from '@/modules/lis-ops/domain/entities/
 
 export interface LisOperationsRepository {
   getHealth(): Promise<LisGatewayHealth>
+  listEquipment(): Promise<LisEquipment[]>
   getMetrics(): Promise<LisGatewayMetrics>
   listActiveAlerts(limit: number, includeSuppressed: boolean): Promise<LisActiveAlert[]>
   listMessages(limit: number): Promise<LisMessageTrace[]>

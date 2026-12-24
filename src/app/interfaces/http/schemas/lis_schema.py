@@ -41,6 +41,11 @@ class LabMessageResponse(BaseModel):
     message_type: str
     trigger_event: str
     received_at: datetime
+    kind: str = ""
+    sample_id: str = ""
+    results_count: int = 0
+    abnormal_count: int = 0
+    delivery: str = "none"
 
 
 class LabMessageDetailResponse(BaseModel):
@@ -67,6 +72,8 @@ class LisGatewayHealthResponse(BaseModel):
     messages_count: int
     outbox_pending: int
     outbox_dead_letter: int
+    delivery_enabled: bool = False
+    delivery_blocked: int = 0
 
 
 class DispatchOutboxResponse(BaseModel):

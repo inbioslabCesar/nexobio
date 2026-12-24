@@ -81,6 +81,12 @@ class InMemoryOutboxRepository(OutboxRepository):
             last_error=last_error,
         )
 
+    def find_statuses(self, event_ids: list[str]) -> dict[str, str]:
+        return {i: self._events[i].status for i in event_ids if i in self._events}
+
+    def count_blocked(self) -> int:
+        return sum(event.status in {"retry", "held"} for event in self._events.values())
+
     def count_pending(self, now: datetime) -> int:
         return sum(
             1

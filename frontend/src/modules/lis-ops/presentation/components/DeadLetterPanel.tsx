@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from 'react'
+import { type FormEvent, useMemo } from 'react'
 
 import type { OutboxDeadLetterDetail } from '@/modules/lis-ops/domain/entities/OutboxDeadLetterDetail'
 import type { OutboxDeadLetterItem } from '@/modules/lis-ops/domain/entities/OutboxDeadLetterItem'
@@ -47,10 +47,9 @@ export function DeadLetterPanel({
   onRequeueAndDispatchItem,
   onRequeueAndDispatchBatch,
 }: Props) {
-  const [actor, setActor] = useState('frontend-ops')
-  const [reason, setReason] = useState('operational_requeue')
-  const [batchProfileId, setBatchProfileId] = useState('')
-  const [batchLimit, setBatchLimit] = useState(25)
+  const actor = 'soporte'
+  const reason = 'reintento'
+  const batchLimit = 25
 
   const hasItems = items.length > 0
 
@@ -62,51 +61,23 @@ export function DeadLetterPanel({
 
   const handleBatchRequeueSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    await onRequeueBatch(batchProfileId || null, batchLimit, actor, reason)
+    await onRequeueBatch(null, batchLimit, actor, reason)
   }
 
   const handleBatchRequeueAndDispatch = async () => {
-    await onRequeueAndDispatchBatch(batchProfileId || null, batchLimit, actor, reason)
+    await onRequeueAndDispatchBatch(null, batchLimit, actor, reason)
   }
 
   return (
-    <section className="card" aria-label="Dead letter list">
+    <section className="card" aria-label="Resultados no enviados">
       <header className="card-header">
-        <h2>Dead-letter queue</h2>
-        <p>Eventos no entregados por outbox con acciones de recuperacion operativa.</p>
+        <h2>Resultados que no se pudieron enviar</h2>
+        <p>El sistema de destino los rechazó o se agotaron los intentos.</p>
       </header>
 
       <form className="batch-form" onSubmit={handleBatchRequeueSubmit}>
-        <label>
-          Actor
-          <input value={actor} onChange={(event) => setActor(event.target.value)} className="input" />
-        </label>
-        <label>
-          Motivo
-          <input value={reason} onChange={(event) => setReason(event.target.value)} className="input" />
-        </label>
-        <label>
-          Perfil (opcional)
-          <input
-            value={batchProfileId}
-            onChange={(event) => setBatchProfileId(event.target.value)}
-            placeholder="ej: hematologia-01"
-            className="input"
-          />
-        </label>
-        <label>
-          Lote
-          <input
-            type="number"
-            min={1}
-            max={200}
-            value={batchLimit}
-            onChange={(event) => setBatchLimit(Number(event.target.value || 1))}
-            className="input"
-          />
-        </label>
         <button className="button button-primary" type="submit" disabled={batchRequeueing}>
-          {batchRequeueing ? 'Reencolando...' : 'Requeue por lote'}
+          {batchRequeueing ? 'Reintentando...' : 'Volver a poner en cola'}
         </button>
         <button
           className="button button-ghost"
@@ -114,23 +85,23 @@ export function DeadLetterPanel({
           onClick={() => void handleBatchRequeueAndDispatch()}
           disabled={batchRequeueDispatching}
         >
-          {batchRequeueDispatching ? 'Reencolando + despachando...' : 'Requeue + dispatch lote'}
+          {batchRequeueDispatching ? 'Reintentando...' : 'Reintentar todos'}
         </button>
       </form>
 
       {!hasItems ? (
-        <p className="muted-text">Sin eventos en dead-letter.</p>
+        <p className="muted-text">No hay resultados sin enviar.</p>
       ) : (
         <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
-                <th>Event ID</th>
-                <th>Topic</th>
-                <th>Attempts</th>
-                <th>Created</th>
-                <th>Next attempt</th>
-                <th>Actions</th>
+                <th>Identificador</th>
+                <th>Tipo</th>
+                <th>Intentos</th>
+                <th>Creado</th>
+                <th>Próximo intento</th>
+                <th>Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -156,7 +127,7 @@ export function DeadLetterPanel({
                         onClick={() => void handleItemRequeue(item.event_id)}
                         disabled={requeueing}
                       >
-                        {requeueing ? 'Reencolando...' : 'Requeue'}
+                        {requeueing ? 'Reintentando...' : 'Poner en cola'}
                       </button>
                       <button
                         className="button button-ghost button-small"
@@ -164,7 +135,7 @@ export function DeadLetterPanel({
                         onClick={() => void onRequeueAndDispatchItem(item.event_id, actor, reason)}
                         disabled={requeueDispatching}
                       >
-                        {requeueDispatching ? 'Requeue + dispatch...' : 'Requeue + dispatch'}
+                        {requeueDispatching ? 'Reintentando...' : 'Reintentar'}
                       </button>
                     </div>
                   </td>
@@ -176,10 +147,10 @@ export function DeadLetterPanel({
       )}
 
       {detail && (
-        <article className="detail-box" aria-label="Dead letter detail">
+        <article className="detail-box" aria-label="Detalle del envío">
           <h3>Detalle {detail.event_id}</h3>
           <p className="muted-text">
-            Payload {detail.payload_size} bytes {detail.payload_truncated ? '(truncado)' : ''}
+            Tamaño: {detail.payload_size} bytes {detail.payload_truncated ? '(truncado)' : ''}
           </p>
           <pre className="payload-preview">{detail.payload_preview}</pre>
         </article>

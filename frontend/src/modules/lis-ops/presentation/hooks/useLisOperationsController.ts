@@ -6,6 +6,7 @@ import { GetLisGatewayHealthUseCase } from '@/modules/lis-ops/application/use-ca
 import { GetLisGatewayMetricsUseCase } from '@/modules/lis-ops/application/use-cases/GetLisGatewayMetricsUseCase'
 import { GetLisMessageDetailUseCase } from '@/modules/lis-ops/application/use-cases/GetLisMessageDetailUseCase'
 import { GetLisOutboxDeadLetterDetailUseCase } from '@/modules/lis-ops/application/use-cases/GetLisOutboxDeadLetterDetailUseCase'
+import { ListLisEquipmentUseCase } from '@/modules/lis-ops/application/use-cases/ListLisEquipmentUseCase'
 import { ListLisActiveAlertsUseCase } from '@/modules/lis-ops/application/use-cases/ListLisActiveAlertsUseCase'
 import { ListLisMessagesUseCase } from '@/modules/lis-ops/application/use-cases/ListLisMessagesUseCase'
 import { ListLisOutboxAuditUseCase } from '@/modules/lis-ops/application/use-cases/ListLisOutboxAuditUseCase'
@@ -13,6 +14,7 @@ import { ListLisOutboxDeadLetterUseCase } from '@/modules/lis-ops/application/us
 import { RequeueLisOutboxDeadLetterBatchUseCase } from '@/modules/lis-ops/application/use-cases/RequeueLisOutboxDeadLetterBatchUseCase'
 import { RequeueLisOutboxDeadLetterUseCase } from '@/modules/lis-ops/application/use-cases/RequeueLisOutboxDeadLetterUseCase'
 import type { DispatchOutboxResult } from '@/modules/lis-ops/domain/entities/DispatchOutboxResult'
+import type { LisEquipment } from '@/modules/lis-ops/domain/entities/LisEquipment'
 import type { LisActiveAlert } from '@/modules/lis-ops/domain/entities/LisActiveAlert'
 import type { LisGatewayHealth } from '@/modules/lis-ops/domain/entities/LisGatewayHealth'
 import type { LisGatewayMetrics } from '@/modules/lis-ops/domain/entities/LisGatewayMetrics'
@@ -34,6 +36,7 @@ const PAYLOAD_PREVIEW_MAX_CHARS = 3000
 
 export function useLisOperationsController() {
   const [health, setHealth] = useState<LisGatewayHealth | null>(null)
+  const [equipment, setEquipment] = useState<LisEquipment[]>([])
   const [metrics, setMetrics] = useState<LisGatewayMetrics | null>(null)
   const [activeAlerts, setActiveAlerts] = useState<LisActiveAlert[]>([])
   const [messageTraces, setMessageTraces] = useState<LisMessageTrace[]>([])
@@ -61,6 +64,7 @@ export function useLisOperationsController() {
     const repository = new HttpLisOperationsRepository(new HttpClient())
     return {
       getHealthUseCase: new GetLisGatewayHealthUseCase(repository),
+      listEquipmentUseCase: new ListLisEquipmentUseCase(repository),
       getMetricsUseCase: new GetLisGatewayMetricsUseCase(repository),
       getMessageDetailUseCase: new GetLisMessageDetailUseCase(repository),
       listActiveAlertsUseCase: new ListLisActiveAlertsUseCase(repository),
@@ -79,23 +83,26 @@ export function useLisOperationsController() {
     setError(null)
 
     try {
-      const [nextHealth, nextMetrics, nextAlerts, nextMessages, nextDeadLetter, nextAuditActions] = await Promise.all([
+      const [nextHealth, nextMetrics, nextAlerts, nextMessages, nextDeadLetter, nextAuditActions, nextEquipment] = await Promise.all([
         dependencies.getHealthUseCase.execute(),
         dependencies.getMetricsUseCase.execute(),
         dependencies.listActiveAlertsUseCase.execute(ACTIVE_ALERTS_LIMIT, includeSuppressedAlerts),
         dependencies.listMessagesUseCase.execute(MESSAGES_LIST_LIMIT),
         dependencies.listDeadLetterUseCase.execute(DEAD_LETTER_LIST_LIMIT),
         dependencies.listOutboxAuditUseCase.execute(AUDIT_LIST_LIMIT),
+        dependencies.listEquipmentUseCase.execute(),
       ])
 
       setHealth(nextHealth)
       setMetrics(nextMetrics)
+      setEquipment(nextEquipment)
       setActiveAlerts(nextAlerts)
       setMessageTraces(nextMessages)
       setDeadLetterItems(nextDeadLetter)
       setOutboxAuditActions(nextAuditActions)
       setLastUpdatedAt(new Date())
     } catch (err) {
+      setHealth(null)
       setError(err instanceof Error ? err.message : 'No se pudo refrescar el estado del gateway')
     } finally {
       setLoading(false)
@@ -265,6 +272,7 @@ export function useLisOperationsController() {
 
   return {
     health,
+    equipment,
     metrics,
     activeAlerts,
     messageTraces,

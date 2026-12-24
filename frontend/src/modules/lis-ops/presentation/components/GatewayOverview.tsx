@@ -8,49 +8,49 @@ type Props = {
 
 function formatLastUpdated(lastUpdatedAt: Date | null): string {
   if (lastUpdatedAt === null) {
-    return 'Aun sin lectura'
+    return 'Aún sin lectura'
   }
   return lastUpdatedAt.toLocaleTimeString()
 }
 
 export function GatewayOverview({ health, lastUpdatedAt, loading }: Props) {
   return (
-    <section className="card card-overview" aria-label="Gateway overview">
+    <section className="card card-overview" aria-label="Conexión de equipos">
       <header className="card-header">
-        <h2>Gateway HL7</h2>
-        <p>Estado operativo y capacidad de cola en tiempo real.</p>
+        <h2>Conexión de equipos</h2>
+        <p>Recepción y cola de envío.</p>
       </header>
 
       <div className="status-line">
         <span className={`pill ${health?.mllp_running ? 'pill-ok' : 'pill-off'}`}>
-          {health?.mllp_running ? 'MLLP online' : 'MLLP offline'}
+          {health?.mllp_running ? 'Recibiendo' : 'Sin recibir'}
         </span>
-        <span className="muted-text">{loading ? 'Refrescando...' : `Ultima lectura ${formatLastUpdated(lastUpdatedAt)}`}</span>
+        <span className="muted-text">{loading ? 'Actualizando...' : `Última lectura ${formatLastUpdated(lastUpdatedAt)}`}</span>
       </div>
 
       <div className="overview-grid">
         <article>
-          <span className="label">Storage</span>
+          <span className="label">Almacenamiento</span>
           <strong>{health?.storage_mode ?? '--'}</strong>
         </article>
         <article>
-          <span className="label">Host</span>
+          <span className="label">Dirección de recepción</span>
           <strong>{health ? `${health.mllp_host}:${health.mllp_port}` : '--'}</strong>
         </article>
         <article>
-          <span className="label">Profiles</span>
+          <span className="label">Modelos configurados</span>
           <strong>{health?.profiles_count ?? '--'}</strong>
         </article>
         <article>
-          <span className="label">Messages</span>
+          <span className="label">Mensajes recibidos</span>
           <strong>{health?.messages_count ?? '--'}</strong>
         </article>
         <article>
-          <span className="label">Outbox pending</span>
+          <span className="label">Por enviar</span>
           <strong>{health?.outbox_pending ?? '--'}</strong>
         </article>
         <article>
-          <span className="label">Outbox DLQ</span>
+          <span className="label">No enviados</span>
           <strong>{health?.outbox_dead_letter ?? '--'}</strong>
         </article>
       </div>

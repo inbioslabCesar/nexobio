@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react'
 
-import type { LisMessageDetail, LisObservation } from '@/modules/lis-ops/domain/entities/LisMessageDetail'
+import type { LisMessageDetail } from '@/modules/lis-ops/domain/entities/LisMessageDetail'
 import type { LisMessageTrace } from '@/modules/lis-ops/domain/entities/LisMessageTrace'
+import {
+  type AlertLevel,
+  isAbnormalObservation,
+  resolveAlertLabel,
+  resolveAlertLevel,
+} from '@/modules/lis-ops/presentation/format/results'
 
 type Props = {
   items: LisMessageTrace[]
@@ -17,8 +23,6 @@ type Hl7KeyField = {
   value: string
 }
 
-type AlertLevel = 'critical' | 'high' | 'low' | 'normal' | 'unknown'
-
 type Hl7SegmentView = {
   id: string
   segment: string
@@ -28,72 +32,6 @@ type Hl7SegmentView = {
   alertLevel?: AlertLevel
   alertLabel?: string
   isAbnormal?: boolean
-}
-
-type ClinicalResult = {
-  id: string
-  observationId: string
-  value: string
-  units: string
-  referenceRange: string
-  abnormalFlag: string
-  alertLevel: AlertLevel
-  alertLabel: string
-  isAbnormal: boolean
-  status: string
-}
-
-type ClinicalPanel = {
-  id: string
-  serviceId: string
-  observationDate: string
-  results: ClinicalResult[]
-}
-
-type ClinicalSummary = {
-  messageType: string
-  controlId: string
-  patientId: string
-  patientName: string
-  patientDob: string
-  patientSex: string
-  panels: ClinicalPanel[]
-}
-
-const alertPriority: Record<AlertLevel, number> = {
-  critical: 0,
-  high: 1,
-  low: 2,
-  normal: 3,
-  unknown: 4,
-}
-
-function resolveAlertLevel(observation: LisObservation): AlertLevel {
-  const flags = observation.flags
-  if (flags.some((flag) => flag === 'HH' || flag === 'LL' || flag === 'AA')) return 'critical'
-  if (flags.includes('H')) return 'high'
-  if (flags.includes('L')) return 'low'
-  if (flags.includes('A')) return 'high'
-  if (flags.includes('N')) return 'normal'
-  if (observation.out_of_range) return observation.out_of_range
-  // Analyzers flag only what is abnormal: a number inside a numeric range is normal.
-  const comparable =
-    /^\s*-?\d+(\.\d+)?\s*-\s*-?\d+(\.\d+)?\s*$/.test(observation.reference_range) &&
-    observation.value.trim() !== '' &&
-    Number.isFinite(Number(observation.value))
-  return comparable ? 'normal' : 'unknown'
-}
-
-function isAbnormalObservation(observation: LisObservation): boolean {
-  return observation.out_of_range !== null || observation.flags.some((flag) => flag !== 'N')
-}
-
-function resolveAlertLabel(level: AlertLevel): string {
-  if (level === 'critical') return 'Critico'
-  if (level === 'high') return 'Alto'
-  if (level === 'low') return 'Bajo'
-  if (level === 'normal') return 'Normal'
-  return 'Sin dato'
 }
 
 function formatDate(value: string): string {
@@ -111,7 +49,6 @@ export function RecentMessagesPanel({
   const [messageTypeFilter, setMessageTypeFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [copied, setCopied] = useState(false)
-  const [detailViewMode, setDetailViewMode] = useState<'clinical' | 'technical'>('clinical')
   const [technicalOnlyAbnormal, setTechnicalOnlyAbnormal] = useState(false)
 
   const profileOptions = useMemo(() => {
@@ -226,53 +163,6 @@ export function RecentMessagesPanel({
     })
   }, [detail])
 
-  const clinicalSummary = useMemo<ClinicalSummary | null>(() => {
-    const result = detail?.result
-    if (!detail || !result) {
-      return null
-    }
-
-    const results = result.observations
-      .filter((observation) => !observation.is_image)
-      .map((observation, index): ClinicalResult => {
-        const alertLevel = resolveAlertLevel(observation)
-        return {
-          id: `obx-${index}`,
-          observationId: observation.name || observation.code || '-',
-          value: observation.value || '-',
-          units: observation.units || '-',
-          referenceRange: observation.reference_range || '-',
-          abnormalFlag: observation.flags.join('~') || '-',
-          alertLevel,
-          alertLabel: resolveAlertLabel(alertLevel),
-          isAbnormal: isAbnormalObservation(observation),
-          status: observation.status || '-',
-        }
-      })
-      .sort(
-        (a, b) =>
-          alertPriority[a.alertLevel] - alertPriority[b.alertLevel] ||
-          a.observationId.localeCompare(b.observationId),
-      )
-
-    const service =
-      result.kind === 'qc' ? 'Control de calidad' : result.service || `Muestra ${result.sample_id}`
-
-    return {
-      messageType: detail.message_type,
-      controlId: detail.control_id || '-',
-      patientId: result.patient_id,
-      patientName: result.patient_name,
-      patientDob: result.patient_birth_date,
-      patientSex: result.patient_sex,
-      panels: [
-        { id: 'panel', serviceId: service, observationDate: result.observed_at || '-', results },
-      ],
-    }
-  }, [detail])
-
-  const graphs = detail?.result?.observations.filter((observation) => observation.image) ?? []
-
   const technicalMetrics = useMemo(() => {
     const obxRows = highlightedSegments.filter((row) => row.segment === 'OBX')
     const abnormalObxRows = obxRows.filter((row) => row.isAbnormal)
@@ -323,17 +213,17 @@ export function RecentMessagesPanel({
   }
 
   return (
-    <section className="card" aria-label="Recent HL7 messages">
+    <section className="card" aria-label="Mensajes HL7">
       <header className="card-header">
-        <h2>Trazas HL7 recientes</h2>
-        <p>Monitoreo en vivo de mensajes recibidos para diagnostico rapido por equipo/perfil.</p>
+        <h2>Mensajes HL7</h2>
+        <p>Lo que envió cada equipo, tal como llegó.</p>
       </header>
 
       <div className="alerts-filters">
         <select className="input" value={profileFilter} onChange={(event) => setProfileFilter(event.target.value)}>
           {profileOptions.map((value) => (
             <option key={value} value={value}>
-              {value === 'all' ? 'Todos los perfiles' : value}
+              {value === 'all' ? 'Todos los equipos' : value}
             </option>
           ))}
         </select>
@@ -350,7 +240,7 @@ export function RecentMessagesPanel({
         </select>
         <input
           className="input"
-          placeholder="Buscar control_id, source_peer o trigger"
+          placeholder="Buscar por número de control, origen o evento"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -364,12 +254,12 @@ export function RecentMessagesPanel({
             <thead>
               <tr>
                 <th>Hora</th>
-                <th>Profile</th>
-                <th>Type</th>
-                <th>Trigger</th>
-                <th>Control ID</th>
-                <th>Source</th>
-                <th>Actions</th>
+                <th>Equipo</th>
+                <th>Tipo</th>
+                <th>Evento</th>
+                <th>Control</th>
+                <th>Origen</th>
+                <th>Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -387,7 +277,6 @@ export function RecentMessagesPanel({
                       type="button"
                       onClick={() => {
                         setCopied(false)
-                        setDetailViewMode('clinical')
                         setTechnicalOnlyAbnormal(false)
                         void onOpenDetail(item.record_id)
                       }}
@@ -417,153 +306,41 @@ export function RecentMessagesPanel({
               </button>
             </header>
 
-            <p className="muted-text mono">record_id: {detail.record_id}</p>
+            <p className="muted-text mono">Identificador: {detail.record_id}</p>
 
             <div className="drawer-grid">
               <article>
-                <span className="label">Profile</span>
+                <span className="label">Equipo</span>
                 <strong className="mono">{detail.profile_id}</strong>
               </article>
               <article>
-                <span className="label">Type</span>
+                <span className="label">Tipo</span>
                 <strong>{detail.message_type}</strong>
               </article>
               <article>
-                <span className="label">Trigger</span>
+                <span className="label">Evento</span>
                 <strong>{detail.trigger_event}</strong>
               </article>
               <article>
-                <span className="label">Control ID</span>
+                <span className="label">Control</span>
                 <strong className="mono">{detail.control_id || '-'}</strong>
               </article>
             </div>
 
             <p className="muted-text">
-              Payload {detail.payload_size} bytes {detail.payload_truncated ? '(truncado)' : ''}
+              Tamaño: {detail.payload_size} bytes {detail.payload_truncated ? '(truncado)' : ''}
             </p>
 
             <div className="drawer-actions">
               <button className="button button-ghost button-small" type="button" onClick={() => void copyPayload()}>
-                {copied ? 'Copiado' : 'Copiar payload'}
+                {copied ? 'Copiado' : 'Copiar mensaje'}
               </button>
               <button className="button button-primary button-small" type="button" onClick={downloadPayload}>
                 Descargar .hl7
               </button>
             </div>
 
-            <div className="view-toggle" role="tablist" aria-label="Modo de lectura HL7">
-              <button
-                type="button"
-                className={`button button-small ${detailViewMode === 'clinical' ? 'button-primary' : 'button-ghost'}`}
-                onClick={() => setDetailViewMode('clinical')}
-              >
-                Resumen clinico
-              </button>
-              <button
-                type="button"
-                className={`button button-small ${detailViewMode === 'technical' ? 'button-primary' : 'button-ghost'}`}
-                onClick={() => setDetailViewMode('technical')}
-              >
-                Vista tecnica HL7
-              </button>
-            </div>
-
-            {detailViewMode === 'clinical' && clinicalSummary && (
-              <section className="clinical-summary" aria-label="Resumen clinico HL7">
-                <div className="drawer-grid">
-                  <article>
-                    <span className="label">Message type</span>
-                    <strong>{clinicalSummary.messageType}</strong>
-                  </article>
-                  <article>
-                    <span className="label">Control ID</span>
-                    <strong className="mono">{clinicalSummary.controlId}</strong>
-                  </article>
-                  <article>
-                    <span className="label">Paciente</span>
-                    <strong>{clinicalSummary.patientName || '-'}</strong>
-                    <small className="muted-text mono">{clinicalSummary.patientId || '-'}</small>
-                  </article>
-                  <article>
-                    <span className="label">DOB / Sex</span>
-                    <strong>
-                      {clinicalSummary.patientDob || '-'} / {clinicalSummary.patientSex || '-'}
-                    </strong>
-                  </article>
-                  <article>
-                    <span className="label">Servicio</span>
-                    <strong>{clinicalSummary.panels[0]?.serviceId || '-'}</strong>
-                  </article>
-                  <article>
-                    <span className="label">Fecha observacion</span>
-                    <strong>{clinicalSummary.panels[0]?.observationDate || '-'}</strong>
-                  </article>
-                </div>
-
-                {!clinicalSummary.panels.some((panel) => panel.results.length > 0) ? (
-                  <p className="muted-text">El mensaje no trae resultados.</p>
-                ) : (
-                  clinicalSummary.panels.map((panel) => (
-                    <section key={panel.id} className="clinical-panel">
-                      <header className="clinical-panel-header">
-                        <h4>{panel.serviceId || 'Panel'}</h4>
-                        <p className="muted-text">{panel.observationDate || '-'}</p>
-                      </header>
-                      <div className="table-wrap">
-                        <table className="table">
-                          <thead>
-                            <tr>
-                              <th>Observation ID</th>
-                              <th>Value</th>
-                              <th>Units</th>
-                              <th>Range</th>
-                              <th>Flag</th>
-                              <th>Status</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {panel.results.map((result) => (
-                              <tr key={result.id} className={result.isAbnormal ? 'clinical-result-abnormal' : ''}>
-                                <td>{result.observationId}</td>
-                                <td className="mono">{result.value}</td>
-                                <td>{result.units}</td>
-                                <td>{result.referenceRange}</td>
-                                <td>
-                                  <span className={`clinical-flag-badge clinical-flag-${result.alertLevel}`}>
-                                    {result.alertLabel}
-                                  </span>
-                                  <span className="muted-text mono"> {result.abnormalFlag}</span>
-                                </td>
-                                <td>{result.status}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </section>
-                  ))
-                )}
-
-                {graphs.length > 0 && (
-                  <section className="clinical-panel">
-                    <header className="clinical-panel-header">
-                      <h4>Gráficas</h4>
-                    </header>
-                    <div className="clinical-graphs">
-                      {graphs.map((graph) => (
-                        <figure key={graph.code}>
-                          <img src={graph.image} alt={graph.name} />
-                          <figcaption className="muted-text">{graph.name}</figcaption>
-                        </figure>
-                      ))}
-                    </div>
-                  </section>
-                )}
-              </section>
-            )}
-
-            {detailViewMode === 'technical' && (
-              <>
+            <>
                 <div className="technical-toolbar">
                   <label className="technical-filter-toggle">
                     <input
@@ -571,10 +348,10 @@ export function RecentMessagesPanel({
                       checked={technicalOnlyAbnormal}
                       onChange={(event) => setTechnicalOnlyAbnormal(event.target.checked)}
                     />
-                    <span>Solo OBX anormales</span>
+                    <span>Solo resultados fuera de rango</span>
                   </label>
                   <span className="muted-text">
-                    OBX anormales {technicalMetrics.abnormalObx}/{technicalMetrics.obxTotal}
+                    Fuera de rango {technicalMetrics.abnormalObx}/{technicalMetrics.obxTotal}
                   </span>
                 </div>
 
@@ -608,8 +385,7 @@ export function RecentMessagesPanel({
                 )}
 
                 <pre className="payload-preview payload-preview-large">{detail.payload_preview}</pre>
-              </>
-            )}
+            </>
           </aside>
         </div>
       )}

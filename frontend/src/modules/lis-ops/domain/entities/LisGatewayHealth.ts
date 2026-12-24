@@ -8,4 +8,6 @@ export type LisGatewayHealth = {
   messages_count: number
   outbox_pending: number
   outbox_dead_letter: number
+  delivery_enabled: boolean
+  delivery_blocked: number
 }
