@@ -143,6 +143,11 @@ if (Test-Path $envFile) {
   [System.IO.File]::WriteAllLines($envFile, [string[]]$settings)
 }
 
+# Las rutas del programa no son ajustes del usuario: se reescriben en cada instalacion.
+$kept = Get-Content $envFile -Encoding UTF8 | Where-Object { $_ -notmatch '^NEXOBIO_(WEB|LOG)_DIR=' }
+[System.IO.File]::WriteAllLines($envFile, [string[]](@($kept) + @(
+      "NEXOBIO_WEB_DIR=$InstallDir\web", "NEXOBIO_LOG_DIR=$DataDir\logs")))
+
 # Solo administradores, el sistema y la cuenta del servicio leen las claves.
 # Se usan identificadores porque los nombres de cuenta cambian con el idioma de Windows.
 Invoke-Checked icacls @($DataDir, "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
@@ -182,6 +187,8 @@ if (-not $health) {
   throw "NexoBio no respondio (resultado de la tarea: $result). Registro: $log"
 }
 if (-not $health.mllp_running) { throw "NexoBio responde pero no esta escuchando a los equipos." }
+try { Invoke-WebRequest "http://127.0.0.1:$ApiPort/panel/" -UseBasicParsing | Out-Null }
+catch { throw "NexoBio funciona pero la pantalla no carga. Revisa NEXOBIO_WEB_DIR en $envFile" }
 
 Write-Host "`nNexoBio quedo instalado y arrancara solo al encender la computadora." -ForegroundColor Green
 Write-Host "Pantalla: acceso directo NexoBio en el escritorio."
