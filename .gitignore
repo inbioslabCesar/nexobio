@@ -16,3 +16,6 @@ htmlcov/
 # Vendor manuals: kept locally, not published
 docs/*.pdf
 scripts/*.pdf
+
+# Windows installer build
+dist/

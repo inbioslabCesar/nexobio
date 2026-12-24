@@ -1,0 +1,22 @@
+NexoBio para Windows
+
+Requisitos: Windows 10 u 11 e internet durante la instalacion.
+
+Instalar o actualizar
+1. Descomprime el archivo en una carpeta.
+2. Doble clic en Instalar.cmd y acepta el permiso de administrador.
+3. Responde las preguntas. Al terminar aparece el acceso directo NexoBio en el escritorio.
+
+En la computadora
+- Pon una IP fija en el puerto de red conectado al analizador.
+- Desactiva la suspension: Configuracion > Sistema > Energia.
+
+En el analizador
+- IP de la computadora y puerto 6661.
+
+Si algo falla
+- Registro: C:\ProgramData\NexoBio\logs\nexobio.log
+- Configuracion: C:\ProgramData\NexoBio\nexobio.env (contiene claves; no la compartas)
+
+Desinstalar
+- Como administrador: C:\Program Files\NexoBio\uninstall.ps1

@@ -12,6 +12,7 @@ from urllib import error, request
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from app.application.use_cases.create_task import CreateTaskUseCase
 from app.application.use_cases.dispatch_outbox import DispatchOutboxUseCase
@@ -634,6 +635,11 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="SOLID Python API", version="0.1.0", lifespan=_lifespan)
+
+# Installed package: the built screen is served here, so no second web server is needed.
+WEB_DIR = os.getenv("NEXOBIO_WEB_DIR", "").strip()
+if WEB_DIR and os.path.isdir(WEB_DIR):
+    app.mount("/panel", StaticFiles(directory=WEB_DIR, html=True), name="panel")
 
 
 @app.middleware("http")
