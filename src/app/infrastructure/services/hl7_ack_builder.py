@@ -24,12 +24,17 @@ class Hl7AckBuilder(AckBuilder):
         encoding_chars = message.field("MSH", 2) or "^~\\&"
 
         timestamp = self._clock.now().strftime("%Y%m%d%H%M%S")
-        ack_control_id = self._id_generator.new_id()
+        # MSH-10 is limited to 20 characters.
+        ack_control_id = self._id_generator.new_id().replace("-", "")[:20]
+
+        # A work-order query (ORM^O01) is answered with ORR^O02, everything else with ACK.
+        is_query = bool(type_parts) and type_parts[0] == "ORM"
+        ack_type = "ORR^O02" if is_query else f"ACK^{trigger_event}"
 
         msh = (
             f"MSH|{encoding_chars}|{receiving_application}|{receiving_facility}|"
             f"{sending_application}|{sending_facility}|{timestamp}||"
-            f"ACK^{trigger_event}|{ack_control_id}|{processing_id}|{version_id}"
+            f"{ack_type}|{ack_control_id}|{processing_id}|{version_id}"
         )
 
         if text_message:

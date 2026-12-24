@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 
-import type { LisMessageDetail } from '@/modules/lis-ops/domain/entities/LisMessageDetail'
+import type { LisMessageDetail, LisObservation } from '@/modules/lis-ops/domain/entities/LisMessageDetail'
 import type { LisMessageTrace } from '@/modules/lis-ops/domain/entities/LisMessageTrace'
 
 type Props = {
@@ -58,6 +58,36 @@ type ClinicalSummary = {
   patientDob: string
   patientSex: string
   panels: ClinicalPanel[]
+}
+
+const alertPriority: Record<AlertLevel, number> = {
+  critical: 0,
+  high: 1,
+  low: 2,
+  normal: 3,
+  unknown: 4,
+}
+
+function resolveAlertLevel(observation: LisObservation): AlertLevel {
+  const flags = observation.flags
+  if (flags.some((flag) => flag === 'HH' || flag === 'LL' || flag === 'AA')) return 'critical'
+  if (flags.includes('H')) return 'high'
+  if (flags.includes('L')) return 'low'
+  if (flags.includes('A')) return 'high'
+  if (flags.includes('N')) return 'normal'
+  return observation.out_of_range ?? 'unknown'
+}
+
+function isAbnormalObservation(observation: LisObservation): boolean {
+  return observation.out_of_range !== null || observation.flags.some((flag) => flag !== 'N')
+}
+
+function resolveAlertLabel(level: AlertLevel): string {
+  if (level === 'critical') return 'Critico'
+  if (level === 'high') return 'Alto'
+  if (level === 'low') return 'Bajo'
+  if (level === 'normal') return 'Normal'
+  return 'Sin dato'
 }
 
 function formatDate(value: string): string {
@@ -130,12 +160,6 @@ export function RecentMessagesPanel({
         { index: 4, label: 'OBR-4 Universal Service ID' },
         { index: 7, label: 'OBR-7 Observation Date/Time' },
       ],
-      OBX: [
-        { index: 3, label: 'OBX-3 Observation ID' },
-        { index: 5, label: 'OBX-5 Observation Value' },
-        { index: 6, label: 'OBX-6 Units' },
-        { index: 7, label: 'OBX-7 Reference Range' },
-      ],
     }
 
     const fieldFallbackMap: Record<string, Record<number, number>> = {
@@ -165,89 +189,29 @@ export function RecentMessagesPanel({
         .filter((item) => item.value.length > 0)
     }
 
-    const parseComparableNumber = (value: string): number | null => {
-      const match = value.match(/-?\d+(?:[.,]\d+)?/)
-      if (!match) {
-        return null
-      }
-      const parsed = Number(match[0].replace(',', '.'))
-      return Number.isFinite(parsed) ? parsed : null
-    }
-
-    const isOutOfRange = (value: string, referenceRange: string): boolean => {
-      const current = parseComparableNumber(value)
-      if (current === null) {
-        return false
-      }
-
-      const between = referenceRange.match(/(-?\d+(?:[.,]\d+)?)\s*-\s*(-?\d+(?:[.,]\d+)?)/)
-      if (between) {
-        const min = Number(between[1].replace(',', '.'))
-        const max = Number(between[2].replace(',', '.'))
-        return Number.isFinite(min) && Number.isFinite(max) ? current < min || current > max : false
-      }
-
-      const lower = referenceRange.match(/^\s*[<>]=?\s*(-?\d+(?:[.,]\d+)?)/)
-      if (lower) {
-        const limit = Number(lower[1].replace(',', '.'))
-        if (!Number.isFinite(limit)) {
-          return false
-        }
-        if (referenceRange.includes('<')) {
-          return current >= limit
-        }
-        if (referenceRange.includes('>')) {
-          return current <= limit
-        }
-      }
-
-      return false
-    }
-
-    const resolveAlertLevel = (flag: string, isOutOfRangeValue: boolean): AlertLevel => {
-      const normalizedFlag = flag.toUpperCase()
-
-      if (normalizedFlag === 'HH' || normalizedFlag === 'LL' || normalizedFlag === 'AA') {
-        return 'critical'
-      }
-      if (normalizedFlag === 'H' || normalizedFlag === 'A') {
-        return 'high'
-      }
-      if (normalizedFlag === 'L') {
-        return 'low'
-      }
-      if (normalizedFlag === 'N') {
-        return 'normal'
-      }
-      if (isOutOfRangeValue) {
-        return 'high'
-      }
-      return 'unknown'
-    }
-
-    const resolveAlertLabel = (level: AlertLevel): string => {
-      if (level === 'critical') return 'Critico'
-      if (level === 'high') return 'Alto'
-      if (level === 'low') return 'Bajo'
-      if (level === 'normal') return 'Normal'
-      return 'Sin dato'
-    }
+    let obxPosition = 0
 
     return rows.map<Hl7SegmentView>((line, index) => {
       const segment = line.split('|')[0] || 'UNK'
       const parts = line.split('|')
-      const value = (parts[5] ?? '-').trim() || '-'
-      const referenceRange = (parts[7] ?? '-').trim() || '-'
-      const abnormalFlag = (parts[8] ?? '-').trim() || '-'
-      const derivedOutOfRange = segment === 'OBX' ? isOutOfRange(value, referenceRange) : false
-      const alertLevel = segment === 'OBX' ? resolveAlertLevel(abnormalFlag, derivedOutOfRange) : undefined
-      const isAbnormal = segment === 'OBX' ? alertLevel !== 'normal' && alertLevel !== 'unknown' : false
+      const observation = segment === 'OBX' ? detail.result?.observations[obxPosition++] : undefined
+      const alertLevel = observation ? resolveAlertLevel(observation) : undefined
+      const abnormalFlag = observation?.flags.join('~') || '-'
+      const isAbnormal = observation ? isAbnormalObservation(observation) : false
+      const keyFields = observation
+        ? [
+            { key: 'obx-name', label: 'Parametro', value: observation.name },
+            { key: 'obx-value', label: 'Valor', value: observation.value },
+            { key: 'obx-units', label: 'Unidades', value: observation.units },
+            { key: 'obx-range', label: 'Rango', value: observation.reference_range },
+          ].filter((item) => item.value.length > 0)
+        : getKeyFields(segment, parts)
 
       return {
         id: `${segment}-${index}`,
         segment,
         line,
-        fields: getKeyFields(segment, parts),
+        fields: keyFields,
         abnormalFlag: segment === 'OBX' ? abnormalFlag : undefined,
         alertLevel,
         alertLabel: alertLevel ? resolveAlertLabel(alertLevel) : undefined,
@@ -257,170 +221,47 @@ export function RecentMessagesPanel({
   }, [detail])
 
   const clinicalSummary = useMemo<ClinicalSummary | null>(() => {
-    if (!detail) {
+    const result = detail?.result
+    if (!detail || !result) {
       return null
     }
 
-    const lines = detail.payload_preview
-      .split(/\r?\n|\r/g)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0)
-
-    const msh = lines.find((line) => line.startsWith('MSH|'))?.split('|') ?? []
-    const pid = lines.find((line) => line.startsWith('PID|'))?.split('|') ?? []
-
-    const normalize = (value: string) => value.replace(/\^/g, ' ').trim()
-
-    const parseComparableNumber = (value: string): number | null => {
-      const match = value.match(/-?\d+(?:[.,]\d+)?/)
-      if (!match) {
-        return null
-      }
-      const parsed = Number(match[0].replace(',', '.'))
-      return Number.isFinite(parsed) ? parsed : null
-    }
-
-    const isOutOfRange = (value: string, referenceRange: string): boolean => {
-      const current = parseComparableNumber(value)
-      if (current === null) {
-        return false
-      }
-
-      const between = referenceRange.match(/(-?\d+(?:[.,]\d+)?)\s*-\s*(-?\d+(?:[.,]\d+)?)/)
-      if (between) {
-        const min = Number(between[1].replace(',', '.'))
-        const max = Number(between[2].replace(',', '.'))
-        return Number.isFinite(min) && Number.isFinite(max) ? current < min || current > max : false
-      }
-
-      const lower = referenceRange.match(/^\s*[<>]=?\s*(-?\d+(?:[.,]\d+)?)/)
-      if (lower) {
-        const limit = Number(lower[1].replace(',', '.'))
-        if (!Number.isFinite(limit)) {
-          return false
+    const results = result.observations
+      .filter((observation) => !observation.is_image)
+      .map((observation, index): ClinicalResult => {
+        const alertLevel = resolveAlertLevel(observation)
+        return {
+          id: `obx-${index}`,
+          observationId: observation.name || observation.code || '-',
+          value: observation.value || '-',
+          units: observation.units || '-',
+          referenceRange: observation.reference_range || '-',
+          abnormalFlag: observation.flags.join('~') || '-',
+          alertLevel,
+          alertLabel: resolveAlertLabel(alertLevel),
+          isAbnormal: isAbnormalObservation(observation),
+          status: observation.status || '-',
         }
-        if (referenceRange.includes('<')) {
-          return current >= limit
-        }
-        if (referenceRange.includes('>')) {
-          return current <= limit
-        }
-      }
-
-      return false
-    }
-
-    const resolveAlertLevel = (flag: string, isOutOfRangeValue: boolean): ClinicalResult['alertLevel'] => {
-      const normalizedFlag = flag.toUpperCase()
-
-      if (normalizedFlag === 'HH' || normalizedFlag === 'LL' || normalizedFlag === 'AA') {
-        return 'critical'
-      }
-      if (normalizedFlag === 'H' || normalizedFlag === 'A') {
-        return 'high'
-      }
-      if (normalizedFlag === 'L') {
-        return 'low'
-      }
-      if (normalizedFlag === 'N') {
-        return 'normal'
-      }
-      if (isOutOfRangeValue) {
-        return 'high'
-      }
-      if (normalizedFlag === '-' || normalizedFlag.length === 0) {
-        return 'unknown'
-      }
-      return 'unknown'
-    }
-
-    const resolveAlertLabel = (level: ClinicalResult['alertLevel']): string => {
-      if (level === 'critical') return 'Critico'
-      if (level === 'high') return 'Alto'
-      if (level === 'low') return 'Bajo'
-      if (level === 'normal') return 'Normal'
-      return 'Sin dato'
-    }
-
-    const alertPriority: Record<ClinicalResult['alertLevel'], number> = {
-      critical: 0,
-      high: 1,
-      low: 2,
-      normal: 3,
-      unknown: 4,
-    }
-
-    const panels: ClinicalPanel[] = []
-    let activePanel: ClinicalPanel | null = null
-    let obxIndex = 0
-
-    const startPanel = (serviceId: string, observationDate: string) => {
-      const panel: ClinicalPanel = {
-        id: `obr-${panels.length}`,
-        serviceId: serviceId || `Panel ${panels.length + 1}`,
-        observationDate: observationDate || '-',
-        results: [],
-      }
-      panels.push(panel)
-      activePanel = panel
-    }
-
-    lines.forEach((line) => {
-      if (line.startsWith('OBR|')) {
-        const parts = line.split('|')
-        startPanel(normalize(parts[4] ?? '-'), (parts[7] ?? parts[6] ?? '-').trim() || '-')
-        return
-      }
-
-      if (!line.startsWith('OBX|')) {
-        return
-      }
-
-      if (!activePanel) {
-        startPanel('-', '-')
-      }
-
-      const parts = line.split('|')
-      const value = (parts[5] ?? '-').trim() || '-'
-      const referenceRange = (parts[7] ?? '-').trim() || '-'
-      const abnormalFlag = (parts[8] ?? '-').trim() || '-'
-      const hasAbnormalFlag = abnormalFlag !== '-' && abnormalFlag.toUpperCase() !== 'N'
-      const derivedOutOfRange = isOutOfRange(value, referenceRange)
-      const alertLevel = resolveAlertLevel(abnormalFlag, derivedOutOfRange)
-
-      activePanel!.results.push({
-        id: `obx-${obxIndex}`,
-        observationId: normalize(parts[3] ?? '-'),
-        value,
-        units: normalize(parts[6] ?? '-'),
-        referenceRange,
-        abnormalFlag,
-        alertLevel,
-        alertLabel: resolveAlertLabel(alertLevel),
-        isAbnormal: hasAbnormalFlag || derivedOutOfRange,
-        status: (parts[11] ?? '-').trim() || '-',
       })
-      obxIndex += 1
-    })
+      .sort(
+        (a, b) =>
+          alertPriority[a.alertLevel] - alertPriority[b.alertLevel] ||
+          a.observationId.localeCompare(b.observationId),
+      )
 
-    panels.forEach((panel) => {
-      panel.results.sort((a, b) => {
-        const byPriority = alertPriority[a.alertLevel] - alertPriority[b.alertLevel]
-        if (byPriority !== 0) {
-          return byPriority
-        }
-        return a.observationId.localeCompare(b.observationId)
-      })
-    })
+    const service =
+      result.kind === 'qc' ? 'Control de calidad' : result.service || `Muestra ${result.sample_id}`
 
     return {
-      messageType: normalize(msh[8] ?? '-'),
-      controlId: (msh[9] ?? detail.control_id ?? '-').trim() || '-',
-      patientId: normalize(pid[3] ?? '-'),
-      patientName: normalize(pid[5] ?? '-'),
-      patientDob: (pid[7] ?? '-').trim() || '-',
-      patientSex: (pid[8] ?? '-').trim() || '-',
-      panels,
+      messageType: detail.message_type,
+      controlId: detail.control_id || '-',
+      patientId: result.patient_id,
+      patientName: result.patient_name,
+      patientDob: result.patient_birth_date,
+      patientSex: result.patient_sex,
+      panels: [
+        { id: 'panel', serviceId: service, observationDate: result.observed_at || '-', results },
+      ],
     }
   }, [detail])
 
@@ -652,7 +493,7 @@ export function RecentMessagesPanel({
                 </div>
 
                 {!clinicalSummary.panels.some((panel) => panel.results.length > 0) ? (
-                  <p className="muted-text">Sin segmentos OBX visibles en payload preview.</p>
+                  <p className="muted-text">El mensaje no trae resultados.</p>
                 ) : (
                   clinicalSummary.panels.map((panel) => (
                     <section key={panel.id} className="clinical-panel">

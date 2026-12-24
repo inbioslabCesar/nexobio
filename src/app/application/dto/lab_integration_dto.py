@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.domain.entities.instrument_result import InstrumentResult
+
 
 @dataclass(frozen=True, slots=True)
 class LabMessageDTO:
@@ -31,3 +33,4 @@ class LabMessageDetailDTO:
     payload_size: int
     payload_preview: str
     payload_truncated: bool
+    result: InstrumentResult | None = None

@@ -4,6 +4,7 @@ import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime
 from time import perf_counter
 from urllib import error, request
@@ -31,6 +32,7 @@ from app.domain.repositories.instrument_profile_repository import InstrumentProf
 from app.domain.repositories.lab_message_repository import LabMessageRepository
 from app.domain.repositories.outbox_repository import OutboxRepository
 from app.domain.services.outbox_dispatcher import OutboxDispatcher
+from app.infrastructure.drivers.registry import StaticDriverRegistry
 from app.infrastructure.persistence.postgres import PostgresDatabase
 from app.infrastructure.repositories.in_memory_instrument_profile_repository import (
     InMemoryInstrumentProfileRepository,
@@ -101,7 +103,7 @@ ALLOWED_ORIGINS = _load_allowed_origins()
 MLLP_ENABLED = _is_enabled(os.getenv("MLLP_ENABLED", "false"))
 MLLP_HOST = os.getenv("MLLP_HOST", "0.0.0.0")
 MLLP_PORT = int(os.getenv("MLLP_PORT", "6661"))
-MLLP_READ_TIMEOUT_SECONDS = float(os.getenv("MLLP_READ_TIMEOUT_SECONDS", "10"))
+MLLP_READ_TIMEOUT_SECONDS = float(os.getenv("MLLP_READ_TIMEOUT_SECONDS", "0"))
 MLLP_MAX_PAYLOAD_BYTES = int(os.getenv("MLLP_MAX_PAYLOAD_BYTES", str(4 * 1024 * 1024)))
 MLLP_CHARSET = os.getenv("MLLP_CHARSET", "utf-8")
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
@@ -362,6 +364,8 @@ def _to_active_alert_response(item: dict[str, object]) -> LisActiveAlertResponse
 task_repository = InMemoryTaskRepository()
 id_generator = UuidGenerator()
 clock = SystemClock()
+hl7_parser = SimpleHl7Parser()
+instrument_drivers = StaticDriverRegistry()
 metrics_collector = InMemoryMetricsCollector(
     max_profile_labels=METRICS_PROFILE_LABEL_MAX,
     latency_buckets_ms=_parse_latency_buckets_ms(METRICS_DISPATCH_LATENCY_BUCKETS_MS),
@@ -401,10 +405,11 @@ def _default_profiles() -> list[InstrumentProfile]:
             outbound_transport="none",
             outbound_target=None,
             outbound_timeout_seconds=5.0,
+            driver="hl7-generic",
         ),
         InstrumentProfile(
             profile_id="hemax53",
-            name="Hemax53 Profile",
+            name="Hemax53 (B&E / HEMAX5)",
             sender_application="B&E",
             sender_facility="HEMAX5",
             hl7_version="2.3.1",
@@ -413,13 +418,32 @@ def _default_profiles() -> list[InstrumentProfile]:
             outbound_transport="none",
             outbound_target=None,
             outbound_timeout_seconds=5.0,
+            driver="hemax53-hemax5",
+        ),
+        InstrumentProfile(
+            profile_id="hemax53-ha5000",
+            name="Hemax53 (Biotoo / HA-5000)",
+            sender_application="Biotoo",
+            sender_facility="HA-5000",
+            hl7_version="2.3.1",
+            charset="UNICODE UTF-8",
+            supported_message_types=("ORU",),
+            outbound_transport="none",
+            outbound_target=None,
+            outbound_timeout_seconds=5.0,
+            driver="hemax53-ha5000",
         ),
     ]
 
 
 def _seed_default_profiles() -> None:
+    """Create missing default profiles without overwriting what the operator configured."""
     for profile in _default_profiles():
-        profile_repository.add(profile)
+        existing = profile_repository.find_by_id(profile.profile_id)
+        if existing is None:
+            profile_repository.add(profile)
+        elif not existing.driver:
+            profile_repository.add(replace(existing, driver=profile.driver))
 
 
 def _build_outbox_dispatcher() -> OutboxDispatcher:
@@ -445,7 +469,8 @@ outbox_enabled = (OUTBOX_TRANSPORT == "http" and bool(OUTBOX_HTTP_URL)) or (
 )
 
 receive_lab_message_use_case = ReceiveLabMessageUseCase(
-    parser=SimpleHl7Parser(),
+    parser=hl7_parser,
+    drivers=instrument_drivers,
     ack_builder=Hl7AckBuilder(id_generator=id_generator, clock=clock),
     message_repository=lab_message_repository,
     profile_repository=profile_repository,
@@ -455,7 +480,12 @@ receive_lab_message_use_case = ReceiveLabMessageUseCase(
     metrics_collector=metrics_collector,
 )
 list_lab_messages_use_case = ListLabMessagesUseCase(repository=lab_message_repository)
-get_lab_message_detail_use_case = GetLabMessageDetailUseCase(repository=lab_message_repository)
+get_lab_message_detail_use_case = GetLabMessageDetailUseCase(
+    repository=lab_message_repository,
+    profile_repository=profile_repository,
+    parser=hl7_parser,
+    drivers=instrument_drivers,
+)
 register_profile_use_case = RegisterInstrumentProfileUseCase(repository=profile_repository)
 dispatch_outbox_use_case = DispatchOutboxUseCase(
     repository=outbox_repository,
@@ -722,11 +752,18 @@ def get_lis_message_detail(
         payload_size=detail.payload_size,
         payload_preview=detail.payload_preview,
         payload_truncated=detail.payload_truncated,
+        result=detail.result,
     )
 
 
 @app.post("/integrations/lis/profiles", response_model=InstrumentProfileResponse, status_code=201)
 def create_lis_profile(payload: CreateInstrumentProfileRequest) -> InstrumentProfileResponse:
+    if payload.driver and payload.driver not in instrument_drivers.driver_ids():
+        raise HTTPException(
+            status_code=400,
+            detail=f"driver must be one of: {', '.join(instrument_drivers.driver_ids())}",
+        )
+
     try:
         profile = register_profile_use_case.execute(
             profile_id=payload.profile_id,
@@ -739,6 +776,7 @@ def create_lis_profile(payload: CreateInstrumentProfileRequest) -> InstrumentPro
             outbound_transport=payload.outbound_transport,
             outbound_target=payload.outbound_target,
             outbound_timeout_seconds=payload.outbound_timeout_seconds,
+            driver=payload.driver,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -754,6 +792,7 @@ def create_lis_profile(payload: CreateInstrumentProfileRequest) -> InstrumentPro
         outbound_transport=profile.outbound_transport,
         outbound_target=profile.outbound_target,
         outbound_timeout_seconds=profile.outbound_timeout_seconds,
+        driver=profile.driver,
     )
 
 

@@ -1,5 +1,6 @@
 from app.domain.entities.instrument_profile import InstrumentProfile
 from app.domain.repositories.instrument_profile_repository import InstrumentProfileRepository
+from app.domain.services.profile_matching import select_profile
 
 
 class InMemoryInstrumentProfileRepository(InstrumentProfileRepository):
@@ -25,13 +26,6 @@ class InMemoryInstrumentProfileRepository(InstrumentProfileRepository):
         sender_facility: str,
         message_type: str,
     ) -> InstrumentProfile | None:
-        for profile in self._profiles:
-            app_ok = profile.sender_application in (None, "", sender_application)
-            facility_ok = profile.sender_facility in (None, "", sender_facility)
-            type_ok = (
-                not profile.supported_message_types
-                or message_type in profile.supported_message_types
-            )
-            if app_ok and facility_ok and type_ok:
-                return profile
-        return None
+        return select_profile(
+            self._profiles, sender_application, sender_facility, message_type
+        )
