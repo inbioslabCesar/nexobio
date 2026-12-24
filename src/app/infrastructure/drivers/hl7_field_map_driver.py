@@ -1,3 +1,5 @@
+import base64
+import binascii
 import re
 from dataclasses import dataclass
 from typing import Literal
@@ -9,6 +11,9 @@ from app.domain.services.instrument_driver import InstrumentDriver
 _QC_SERVICE_CODES = {"00003", "00004", "00005", "00006", "00007", "00008"}
 _FLAG_ALIASES = {"↑": "H", "↓": "L"}
 _RANGE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\s*$")
+
+# The type is taken from the content: the Hemax 53 labels its BMP files as "png".
+_IMAGE_SIGNATURES = {b"BM": "image/bmp", b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +86,23 @@ class Hl7FieldMapDriver(InstrumentDriver):
             out_of_range=self._out_of_range(value, reference_range),
             status=at(self._map.status),
             is_image=is_image,
+            image=self._image(at(5)) if is_image else "",
         )
+
+    @staticmethod
+    def _image(encapsulated: str) -> str:
+        """Turn an ED value (source^type^subtype^encoding^data) into a data URI."""
+        parts = encapsulated.split("^")
+        if len(parts) < 5 or parts[3].lower() != "base64":
+            return ""
+        try:
+            content = base64.b64decode(parts[4], validate=True)
+        except (binascii.Error, ValueError):
+            return ""
+        for signature, mime_type in _IMAGE_SIGNATURES.items():
+            if content.startswith(signature):
+                return f"data:{mime_type};base64,{parts[4]}"
+        return ""
 
     @staticmethod
     def _out_of_range(value: str, reference_range: str) -> Literal["high", "low"] | None:

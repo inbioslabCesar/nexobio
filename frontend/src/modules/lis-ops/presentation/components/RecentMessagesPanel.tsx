@@ -265,6 +265,8 @@ export function RecentMessagesPanel({
     }
   }, [detail])
 
+  const graphs = detail?.result?.observations.filter((observation) => observation.image) ?? []
+
   const technicalMetrics = useMemo(() => {
     const obxRows = highlightedSegments.filter((row) => row.segment === 'OBX')
     const abnormalObxRows = obxRows.filter((row) => row.isAbnormal)
@@ -534,6 +536,22 @@ export function RecentMessagesPanel({
                       </div>
                     </section>
                   ))
+                )}
+
+                {graphs.length > 0 && (
+                  <section className="clinical-panel">
+                    <header className="clinical-panel-header">
+                      <h4>Gráficas</h4>
+                    </header>
+                    <div className="clinical-graphs">
+                      {graphs.map((graph) => (
+                        <figure key={graph.code}>
+                          <img src={graph.image} alt={graph.name} />
+                          <figcaption className="muted-text">{graph.name}</figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  </section>
                 )}
               </section>
             )}
