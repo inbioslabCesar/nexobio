@@ -281,7 +281,7 @@ class PostgresOutboxRepository(OutboxRepository):
                         SELECT event_id
                         FROM outbox_events
                         WHERE status = 'dead_letter'
-                          AND (%s IS NULL OR topic = %s)
+                          AND (%s::text IS NULL OR topic = %s)
                         ORDER BY created_at ASC
                         LIMIT %s
                     )
