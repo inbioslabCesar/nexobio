@@ -16,6 +16,8 @@ from app.domain.services.metrics_collector import MetricsCollector
 from app.domain.services.outbox_dispatcher import OutboxDispatcher
 
 MAX_BACKOFF_SECONDS = 300
+# A destination that is down is asked again soon, so results flow as soon as it returns.
+MAX_UNAVAILABLE_BACKOFF_SECONDS = 30
 
 
 class DispatchOutboxUseCase:
@@ -75,7 +77,12 @@ class DispatchOutboxUseCase:
         retried = 0
         dead_lettered = 0
 
+        unreachable: set[str] = set()
+
         for event in events:
+            # One failed attempt is enough to know: do not spend a timeout on every queued result.
+            if event.topic in unreachable:
+                continue
             started = perf_counter()
             profile_id = self._profile_id_from_topic(event.topic)
             try:
@@ -120,8 +127,12 @@ class DispatchOutboxUseCase:
 
                 backoff_seconds = min(
                     clean_retry_base_seconds * (2 ** min(max(attempts - 1, 0), 16)),
-                    MAX_BACKOFF_SECONDS,
+                    MAX_UNAVAILABLE_BACKOFF_SECONDS
+                    if isinstance(exc, DispatchUnavailableError)
+                    else MAX_BACKOFF_SECONDS,
                 )
+                if isinstance(exc, DispatchUnavailableError):
+                    unreachable.add(event.topic)
                 self._repository.mark_retry(
                     event_id=event.event_id,
                     attempts=attempts,
@@ -136,6 +147,10 @@ class DispatchOutboxUseCase:
                         profile_id=profile_id,
                         transport=self._transport_label_from_topic(event.topic),
                     )
+
+        if dispatched:
+            # The destination answers again: what was waiting goes now.
+            self._repository.expedite_retries(self._clock.now())
 
         return DispatchOutboxResultDTO(
             dispatched=dispatched,

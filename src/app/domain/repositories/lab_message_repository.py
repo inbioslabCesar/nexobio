@@ -13,6 +13,11 @@ class LabMessageRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def list_recent_headers(self, limit: int) -> list[LabMessageRecord]:
+        """Like list_recent but without the payload, which carries the graphs and is heavy."""
+        raise NotImplementedError
+
+    @abstractmethod
     def get_by_id(self, record_id: str) -> LabMessageRecord | None:
         raise NotImplementedError
 

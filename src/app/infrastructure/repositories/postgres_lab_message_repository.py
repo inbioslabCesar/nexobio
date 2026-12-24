@@ -80,6 +80,36 @@ class PostgresLabMessageRepository(LabMessageRepository):
             for row in rows
         ]
 
+    def list_recent_headers(self, limit: int) -> list[LabMessageRecord]:
+        if limit <= 0:
+            return []
+
+        with self._db.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT record_id, profile_id, source_peer, control_id,
+                       message_type, trigger_event, received_at
+                FROM lab_messages
+                ORDER BY received_at DESC
+                LIMIT %s
+                """,
+                (limit,),
+            ).fetchall()
+
+        return [
+            LabMessageRecord(
+                record_id=cast(str, row[0]),
+                profile_id=cast(str, row[1]),
+                source_peer=cast(str, row[2]),
+                control_id=cast(str, row[3]),
+                message_type=cast(str, row[4]),
+                trigger_event=cast(str, row[5]),
+                received_at=cast(datetime, row[6]),
+                raw_payload="",
+            )
+            for row in rows
+        ]
+
     def get_by_id(self, record_id: str) -> LabMessageRecord | None:
         with self._db.connection() as conn:
             with conn.cursor() as cursor:
