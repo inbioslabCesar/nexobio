@@ -38,6 +38,11 @@ class OutboxRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def expedite_retries(self, now: datetime) -> None:
+        """Makes every delivery waiting for a retry due now."""
+        raise NotImplementedError
+
+    @abstractmethod
     def find_statuses(self, event_ids: list[str]) -> dict[str, str]:
         raise NotImplementedError
 

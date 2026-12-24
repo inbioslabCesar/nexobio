@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from app.domain.entities.lab_message_record import LabMessageRecord
 from app.domain.repositories.lab_message_repository import LabMessageRepository
 
@@ -14,6 +16,9 @@ class InMemoryLabMessageRepository(LabMessageRepository):
         if limit <= 0:
             return []
         return list(reversed(self._records[-limit:]))
+
+    def list_recent_headers(self, limit: int) -> list[LabMessageRecord]:
+        return [replace(record, raw_payload="") for record in self.list_recent(limit)]
 
     def get_by_id(self, record_id: str) -> LabMessageRecord | None:
         for record in reversed(self._records):

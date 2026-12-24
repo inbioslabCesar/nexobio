@@ -1,5 +1,6 @@
 import json
 import threading
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -179,3 +180,75 @@ def test_message_list_summarizes_the_result_and_its_delivery() -> None:
     assert repositories["outbox"].count_blocked() == 1
     repositories["outbox"].mark_sent(saved.message.record_id, now)
     assert listing.execute(10)[0].delivery == "sent"
+
+
+class _Destination:
+    def __init__(self) -> None:
+        self.up = False
+        self.calls: list[str] = []
+
+    def dispatch(self, topic: str, payload: str) -> None:
+        self.calls.append(json.loads(payload)["muestra"])
+        if not self.up:
+            raise DispatchUnavailableError("down")
+
+
+def test_a_destination_that_is_down_does_not_delay_the_queue() -> None:
+    use_case, repositories = _station()
+    outbox = repositories["outbox"]
+    destination = _Destination()
+    dispatch = DispatchOutboxUseCase(
+        repository=outbox,
+        dispatcher=destination,
+        clock=use_case._clock,
+        profile_repository=use_case._profile_repository,
+        default_transport="api",
+    )
+
+    def receive(sample: str) -> None:
+        run = RUN.replace("9000001231", sample).format(stamp="20261224020000")
+        use_case.execute(run, "('192.168.50.2', 1)")
+
+    def cycle() -> None:
+        dispatch.execute(limit=50, max_attempts=3, retry_base_seconds=600)
+
+    receive("1")
+    receive("2")
+    cycle()
+    assert destination.calls == ["1"]  # one attempt, not one timeout per queued result
+
+    # The result never tried goes before the one already waiting for its retry.
+    cycle()
+    assert destination.calls == ["1", "2"]
+    soon = use_case._clock.now() + timedelta(seconds=31)
+    assert len(outbox.list_pending(10, soon)) == 2  # asked again within 30 s
+
+    receive("3")
+    destination.up = True
+    cycle()
+    cycle()
+    assert destination.calls[2:] == ["3", "1", "2"]
+
+
+def test_message_list_reads_each_payload_only_once() -> None:
+    use_case, repositories = _station()
+    use_case.execute(RUN.format(stamp="20261224020000"), "('192.168.50.2', 1)")
+    messages = repositories["messages"]
+    reads: list[str] = []
+    original = messages.get_by_id
+
+    def counting(record_id: str):
+        reads.append(record_id)
+        return original(record_id)
+
+    messages.get_by_id = counting
+    listing = ListLabMessagesUseCase(
+        repository=messages,
+        profile_repository=use_case._profile_repository,
+        parser=use_case._parser,
+        drivers=StaticDriverRegistry(),
+        outbox_repository=repositories["outbox"],
+    )
+
+    assert listing.execute(10) == listing.execute(10)
+    assert len(reads) == 1

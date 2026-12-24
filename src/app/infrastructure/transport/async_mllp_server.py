@@ -100,7 +100,9 @@ class AsyncMllpServer:
 
                 try:
                     raw_payload = deframe_mllp(frame=frame, encoding=self._charset)
-                    result = self._receive_use_case.execute(
+                    # Storing runs in a thread so other analyzers and the screen are not held up.
+                    result = await asyncio.to_thread(
+                        self._receive_use_case.execute,
                         raw_payload=raw_payload,
                         source_peer=source_peer,
                     )

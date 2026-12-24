@@ -64,7 +64,7 @@ class PostgresOutboxRepository(OutboxRepository):
                     FROM outbox_events
                     WHERE status IN ('pending', 'retry', 'held')
                       AND next_attempt_at <= %s
-                    ORDER BY created_at ASC
+                    ORDER BY attempts ASC, created_at ASC
                     LIMIT %s
                     """,
                     (now, limit),
@@ -145,6 +145,14 @@ class PostgresOutboxRepository(OutboxRepository):
                     """,
                     (attempts, last_error, event_id),
                 )
+
+    def expedite_retries(self, now: datetime) -> None:
+        with self._db.connection() as conn:
+            conn.execute(
+                "UPDATE outbox_events SET next_attempt_at = %s "
+                "WHERE status = 'retry' AND next_attempt_at > %s",
+                (now, now),
+            )
 
     def find_statuses(self, event_ids: list[str]) -> dict[str, str]:
         if not event_ids:

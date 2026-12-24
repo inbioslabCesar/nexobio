@@ -23,7 +23,8 @@ class InMemoryOutboxRepository(OutboxRepository):
             for event in self._events.values()
             if event.status in {"pending", "retry", "held"} and event.next_attempt_at <= now
         ]
-        pending.sort(key=lambda event: event.created_at)
+        # Never-tried results first, so a backlog does not delay the one just received.
+        pending.sort(key=lambda event: (event.attempts, event.created_at))
         return pending[:limit]
 
     def mark_sent(self, event_id: str, sent_at: datetime) -> None:
@@ -80,6 +81,11 @@ class InMemoryOutboxRepository(OutboxRepository):
             attempts=attempts,
             last_error=last_error,
         )
+
+    def expedite_retries(self, now: datetime) -> None:
+        for event_id, event in self._events.items():
+            if event.status == "retry" and event.next_attempt_at > now:
+                self._events[event_id] = replace(event, next_attempt_at=now)
 
     def find_statuses(self, event_ids: list[str]) -> dict[str, str]:
         return {i: self._events[i].status for i in event_ids if i in self._events}

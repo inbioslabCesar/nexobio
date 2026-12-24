@@ -585,7 +585,10 @@ async def _outbox_loop(stop_event: asyncio.Event, wake_event: asyncio.Event) -> 
     while not stop_event.is_set():
         wake_event.clear()
         try:
-            await asyncio.to_thread(_dispatch_outbox_once)
+            result = await asyncio.to_thread(_dispatch_outbox_once)
+            # Keep draining a backlog instead of waiting for the next interval.
+            if result.dispatched and outbox_repository.count_pending(now=clock.now()):
+                wake_event.set()
         except Exception:
             # A database hiccup must not stop deliveries until the next restart.
             api_logger.exception("outbox dispatch cycle failed")

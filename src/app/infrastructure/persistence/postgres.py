@@ -99,6 +99,12 @@ class PostgresDatabase:
                 )
                 cursor.execute(
                     """
+                    CREATE INDEX IF NOT EXISTS idx_lab_messages_received
+                        ON lab_messages (received_at DESC)
+                    """
+                )
+                cursor.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS equipment (
                         equipment_id TEXT PRIMARY KEY,
                         profile_id TEXT NOT NULL,
