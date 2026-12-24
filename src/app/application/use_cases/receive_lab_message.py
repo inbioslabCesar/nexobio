@@ -92,7 +92,7 @@ class ReceiveLabMessageUseCase:
                 OutboxEvent(
                     event_id=self._id_generator.new_id(),
                     topic=f"{self._outbox_topic}.{profile.profile_id}",
-                    payload=raw_payload,
+                    payload=message.raw,
                     status="pending",
                     attempts=0,
                     next_attempt_at=now,
