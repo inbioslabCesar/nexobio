@@ -18,6 +18,7 @@ class RegisterInstrumentProfileUseCase:
         outbound_transport: str = "none",
         outbound_target: str | None = None,
         outbound_timeout_seconds: float = 5.0,
+        driver: str = "",
     ) -> InstrumentProfile:
         clean_profile_id = profile_id.strip()
         clean_name = name.strip()
@@ -51,6 +52,7 @@ class RegisterInstrumentProfileUseCase:
             outbound_transport=clean_outbound_transport,
             outbound_target=clean_outbound_target,
             outbound_timeout_seconds=clean_outbound_timeout_seconds,
+            driver=driver.strip(),
         )
         self._repository.add(profile)
         return profile

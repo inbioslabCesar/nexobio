@@ -68,6 +68,12 @@ class PostgresDatabase:
                 )
                 cursor.execute(
                     """
+                    ALTER TABLE instrument_profiles
+                    ADD COLUMN IF NOT EXISTS driver TEXT NOT NULL DEFAULT ''
+                    """
+                )
+                cursor.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS lab_messages (
                         record_id TEXT PRIMARY KEY,
                         profile_id TEXT NOT NULL,

@@ -9,6 +9,7 @@ from app.domain.services.ack_builder import AckBuilder
 from app.domain.services.clock import Clock
 from app.domain.services.hl7_parser import Hl7Parser
 from app.domain.services.id_generator import IdGenerator
+from app.domain.services.instrument_driver import InstrumentDriverRegistry
 from app.domain.services.metrics_collector import MetricsCollector
 
 
@@ -24,6 +25,7 @@ class ReceiveLabMessageUseCase:
         outbox_repository: OutboxRepository | None = None,
         outbox_topic: str = "lis.inbound.raw",
         metrics_collector: MetricsCollector | None = None,
+        drivers: InstrumentDriverRegistry | None = None,
     ) -> None:
         self._parser = parser
         self._ack_builder = ack_builder
@@ -34,6 +36,7 @@ class ReceiveLabMessageUseCase:
         self._outbox_repository = outbox_repository
         self._outbox_topic = outbox_topic
         self._metrics_collector = metrics_collector
+        self._drivers = drivers
 
     def execute(self, raw_payload: str, source_peer: str) -> ReceiveLabMessageResultDTO:
         message = self._parser.parse(raw_payload)
@@ -76,7 +79,14 @@ class ReceiveLabMessageUseCase:
         if self._metrics_collector is not None:
             self._metrics_collector.record_inbound_received(profile.profile_id)
 
-        if self._outbox_repository is not None:
+        kind = (
+            self._drivers.get(profile.driver).message_kind(message)
+            if self._drivers is not None
+            else "patient"
+        )
+
+        # Quality control and work-order queries must never be forwarded as patient results.
+        if self._outbox_repository is not None and kind == "patient":
             now = self._clock.now()
             self._outbox_repository.enqueue(
                 OutboxEvent(
@@ -92,7 +102,7 @@ class ReceiveLabMessageUseCase:
                 )
             )
 
-        ack = self._ack_builder.build(message=message, code="AA")
+        ack = self._ack_builder.build(message=message, code="AR" if kind == "query" else "AA")
 
         return ReceiveLabMessageResultDTO(
             message=LabMessageDTO(

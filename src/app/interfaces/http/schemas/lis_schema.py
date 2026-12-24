@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.domain.entities.instrument_result import InstrumentResult
+
 
 class CreateInstrumentProfileRequest(BaseModel):
     profile_id: str = Field(min_length=1, max_length=80)
@@ -14,6 +16,7 @@ class CreateInstrumentProfileRequest(BaseModel):
     outbound_transport: str = Field(default="none", max_length=20)
     outbound_target: str | None = Field(default=None, max_length=250)
     outbound_timeout_seconds: float = Field(default=5.0, gt=0)
+    driver: str = Field(default="", max_length=60)
 
 
 class InstrumentProfileResponse(BaseModel):
@@ -27,6 +30,7 @@ class InstrumentProfileResponse(BaseModel):
     outbound_transport: str
     outbound_target: str | None
     outbound_timeout_seconds: float
+    driver: str
 
 
 class LabMessageResponse(BaseModel):
@@ -50,6 +54,7 @@ class LabMessageDetailResponse(BaseModel):
     payload_size: int
     payload_preview: str
     payload_truncated: bool
+    result: InstrumentResult | None
 
 
 class LisGatewayHealthResponse(BaseModel):
