@@ -8,6 +8,7 @@ export type LisObservation = {
   out_of_range: 'high' | 'low' | null
   status: string
   is_image: boolean
+  image: string
 }
 
 export type LisInstrumentResult = {

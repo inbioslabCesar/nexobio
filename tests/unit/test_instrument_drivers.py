@@ -1,11 +1,14 @@
 """Messages taken from the manufacturer manuals."""
 
+import base64
 from dataclasses import replace
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.infrastructure.drivers.hl7_field_map_driver import Hl7FieldMap, Hl7FieldMapDriver
+from app.infrastructure.services.simple_hl7_parser import SimpleHl7Parser
 from app.interfaces.http import api
 from app.interfaces.http.api import app
 
@@ -122,3 +125,18 @@ def test_ack_control_id_fits_the_twenty_character_limit() -> None:
     ack = _receive(HEMAX5)[1]
 
     assert 0 < len(ack.split("\r")[0].split("|")[9]) <= 20
+
+
+def test_extracts_embedded_images_by_their_real_type() -> None:
+    bitmap = base64.b64encode(b"BM" + bytes(20)).decode()
+    message = SimpleHl7Parser().parse(
+        "MSH|^~\\&|Biotoo|HA-5000|LIS||2026||ORU^R01|1|P|2.3.1\r"
+        f"OBX|30|ED|RBCHistogram||HA-5000^Image^png^Base64^{bitmap}||||||F\r"
+        "OBX|31|ED|Broken||HA-5000^Image^png^Base64^not base64!||||||F"
+    )
+
+    images = Hl7FieldMapDriver("test", Hl7FieldMap()).extract(message).observations
+
+    assert images[0].image == f"data:image/bmp;base64,{bitmap}"
+    assert images[0].value == ""
+    assert images[1].image == ""
