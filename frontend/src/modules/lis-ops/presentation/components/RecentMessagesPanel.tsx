@@ -75,7 +75,13 @@ function resolveAlertLevel(observation: LisObservation): AlertLevel {
   if (flags.includes('L')) return 'low'
   if (flags.includes('A')) return 'high'
   if (flags.includes('N')) return 'normal'
-  return observation.out_of_range ?? 'unknown'
+  if (observation.out_of_range) return observation.out_of_range
+  // Analyzers flag only what is abnormal: a number inside a numeric range is normal.
+  const comparable =
+    /^\s*-?\d+(\.\d+)?\s*-\s*-?\d+(\.\d+)?\s*$/.test(observation.reference_range) &&
+    observation.value.trim() !== '' &&
+    Number.isFinite(Number(observation.value))
+  return comparable ? 'normal' : 'unknown'
 }
 
 function isAbnormalObservation(observation: LisObservation): boolean {
