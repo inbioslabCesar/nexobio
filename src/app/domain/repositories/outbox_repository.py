@@ -29,6 +29,11 @@ class OutboxRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def mark_held(self, event_id: str, last_error: str, next_attempt_at: datetime) -> None:
+        """Waiting for the destination to allow it. Does not spend retry attempts."""
+        raise NotImplementedError
+
+    @abstractmethod
     def mark_dead_letter(self, event_id: str, attempts: int, last_error: str) -> None:
         raise NotImplementedError
 

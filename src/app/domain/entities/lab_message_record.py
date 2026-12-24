@@ -12,3 +12,4 @@ class LabMessageRecord:
     trigger_event: str
     received_at: datetime
     raw_payload: str
+    fingerprint: str = ""  # same run sent twice gives the same value

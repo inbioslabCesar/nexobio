@@ -17,5 +17,9 @@ class LabMessageRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def find_by_fingerprint(self, fingerprint: str) -> LabMessageRecord | None:
+        raise NotImplementedError
+
+    @abstractmethod
     def count(self) -> int:
         raise NotImplementedError

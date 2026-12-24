@@ -12,8 +12,7 @@ class InMemoryOutboxRepository(OutboxRepository):
         self._audit_actions: list[OutboxAuditAction] = []
 
     def enqueue(self, event: OutboxEvent) -> OutboxEvent:
-        self._events[event.event_id] = event
-        return event
+        return self._events.setdefault(event.event_id, event)
 
     def list_pending(self, limit: int, now: datetime) -> list[OutboxEvent]:
         if limit <= 0:
@@ -22,7 +21,7 @@ class InMemoryOutboxRepository(OutboxRepository):
         pending = [
             event
             for event in self._events.values()
-            if event.status in {"pending", "retry"} and event.next_attempt_at <= now
+            if event.status in {"pending", "retry", "held"} and event.next_attempt_at <= now
         ]
         pending.sort(key=lambda event: event.created_at)
         return pending[:limit]
@@ -58,6 +57,18 @@ class InMemoryOutboxRepository(OutboxRepository):
             next_attempt_at=next_attempt_at,
         )
 
+    def mark_held(self, event_id: str, last_error: str, next_attempt_at: datetime) -> None:
+        event = self._events.get(event_id)
+        if event is None:
+            return
+
+        self._events[event_id] = replace(
+            event,
+            status="held",
+            last_error=last_error,
+            next_attempt_at=next_attempt_at,
+        )
+
     def mark_dead_letter(self, event_id: str, attempts: int, last_error: str) -> None:
         event = self._events.get(event_id)
         if event is None:
@@ -74,7 +85,7 @@ class InMemoryOutboxRepository(OutboxRepository):
         return sum(
             1
             for event in self._events.values()
-            if event.status in {"pending", "retry"} and event.next_attempt_at <= now
+            if event.status in {"pending", "retry", "held"} and event.next_attempt_at <= now
         )
 
     def count_dead_letter(self) -> int:
