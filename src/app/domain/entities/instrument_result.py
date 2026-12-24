@@ -15,6 +15,7 @@ class Observation:
     out_of_range: Literal["high", "low"] | None
     status: str
     is_image: bool = False
+    image: str = ""  # data URI, only for image observations
 
 
 @dataclass(frozen=True, slots=True)

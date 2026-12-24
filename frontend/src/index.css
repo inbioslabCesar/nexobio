@@ -483,6 +483,24 @@ body {
   background: rgba(9, 18, 34, 0.85);
 }
 
+.clinical-graphs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.clinical-graphs figure {
+  margin: 0;
+  text-align: center;
+}
+
+.clinical-graphs img {
+  width: 100%;
+  height: auto;
+  background: #fff;
+  border-radius: 6px;
+}
+
 .clinical-result-abnormal td {
   background: rgba(157, 39, 61, 0.2);
   color: #ffe2e8;
