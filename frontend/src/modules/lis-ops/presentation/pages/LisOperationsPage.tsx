@@ -11,7 +11,7 @@ import { ResultsPanel } from '@/modules/lis-ops/presentation/components/ResultsP
 import { SystemStatus } from '@/modules/lis-ops/presentation/components/SystemStatus'
 import { useLisOperationsController } from '@/modules/lis-ops/presentation/hooks/useLisOperationsController'
 
-const REFRESH_MS = 10_000
+const POLL_MS = 2_000
 
 export function LisOperationsPage() {
   const {
@@ -38,6 +38,8 @@ export function LisOperationsPage() {
     error,
     setIncludeSuppressedAlerts,
     refresh,
+    poll,
+    setSupportVisible,
     dispatchOutbox,
     loadMessageDetail,
     clearMessageDetail,
@@ -50,10 +52,11 @@ export function LisOperationsPage() {
   const [tab, setTab] = useState<'results' | 'support'>('results')
 
   useEffect(() => {
+    setSupportVisible(tab === 'support')
     void refresh()
-    const intervalId = window.setInterval(() => void refresh(), REFRESH_MS)
+    const intervalId = window.setInterval(() => void poll(), POLL_MS)
     return () => window.clearInterval(intervalId)
-  }, [refresh])
+  }, [tab, refresh, poll, setSupportVisible])
 
   const changeTab = (next: 'results' | 'support') => {
     clearMessageDetail()

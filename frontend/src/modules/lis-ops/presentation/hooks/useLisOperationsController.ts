@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 
 import { HttpClient } from '@/core/http/httpClient'
 import { DispatchLisOutboxUseCase } from '@/modules/lis-ops/application/use-cases/DispatchLisOutboxUseCase'
@@ -26,6 +26,14 @@ import type { OutboxDeadLetterItem } from '@/modules/lis-ops/domain/entities/Out
 import type { RequeueDeadLetterBatchResult } from '@/modules/lis-ops/domain/entities/RequeueDeadLetterBatchResult'
 import type { RequeueDeadLetterResult } from '@/modules/lis-ops/domain/entities/RequeueDeadLetterResult'
 import { HttpLisOperationsRepository } from '@/modules/lis-ops/infrastructure/repositories/HttpLisOperationsRepository'
+
+// The full list is heavy, so it is only reloaded when the light check shows a change.
+const FULL_REFRESH_RESULTS_MS = 30_000
+const FULL_REFRESH_SUPPORT_MS = 10_000
+
+function changeSignature(health: LisGatewayHealth): string {
+  return [health.messages_count, health.outbox_pending, health.delivery_blocked, health.outbox_dead_letter].join('|')
+}
 
 const DEAD_LETTER_LIST_LIMIT = 25
 const AUDIT_LIST_LIMIT = 25
@@ -78,36 +86,78 @@ export function useLisOperationsController() {
     }
   }, [])
 
+  const supportVisibleRef = useRef(false)
+  const signatureRef = useRef('')
+  const waitingRef = useRef(false)
+  const fullRefreshAtRef = useRef(0)
+  const pollingRef = useRef(false)
+
   const refresh = useCallback(async () => {
     setLoading(true)
     setError(null)
 
     try {
-      const [nextHealth, nextMetrics, nextAlerts, nextMessages, nextDeadLetter, nextAuditActions, nextEquipment] = await Promise.all([
+      const [nextHealth, nextMessages, nextEquipment] = await Promise.all([
         dependencies.getHealthUseCase.execute(),
-        dependencies.getMetricsUseCase.execute(),
-        dependencies.listActiveAlertsUseCase.execute(ACTIVE_ALERTS_LIMIT, includeSuppressedAlerts),
         dependencies.listMessagesUseCase.execute(MESSAGES_LIST_LIMIT),
-        dependencies.listDeadLetterUseCase.execute(DEAD_LETTER_LIST_LIMIT),
-        dependencies.listOutboxAuditUseCase.execute(AUDIT_LIST_LIMIT),
         dependencies.listEquipmentUseCase.execute(),
       ])
 
       setHealth(nextHealth)
-      setMetrics(nextMetrics)
-      setEquipment(nextEquipment)
-      setActiveAlerts(nextAlerts)
       setMessageTraces(nextMessages)
-      setDeadLetterItems(nextDeadLetter)
-      setOutboxAuditActions(nextAuditActions)
+      setEquipment(nextEquipment)
       setLastUpdatedAt(new Date())
+      signatureRef.current = changeSignature(nextHealth)
+      waitingRef.current = nextMessages.some((item) => item.delivery === 'waiting')
+      fullRefreshAtRef.current = Date.now()
+
+      // Support data loads afterwards: the alert server can take seconds to answer.
+      if (supportVisibleRef.current) {
+        const [nextMetrics, nextAlerts, nextDeadLetter, nextAuditActions] = await Promise.all([
+          dependencies.getMetricsUseCase.execute(),
+          dependencies.listActiveAlertsUseCase.execute(ACTIVE_ALERTS_LIMIT, includeSuppressedAlerts),
+          dependencies.listDeadLetterUseCase.execute(DEAD_LETTER_LIST_LIMIT),
+          dependencies.listOutboxAuditUseCase.execute(AUDIT_LIST_LIMIT),
+        ])
+        setMetrics(nextMetrics)
+        setActiveAlerts(nextAlerts)
+        setDeadLetterItems(nextDeadLetter)
+        setOutboxAuditActions(nextAuditActions)
+      }
     } catch (err) {
       setHealth(null)
+      signatureRef.current = ''
       setError(err instanceof Error ? err.message : 'No se pudo refrescar el estado del gateway')
     } finally {
       setLoading(false)
     }
   }, [dependencies, includeSuppressedAlerts])
+
+  const poll = useCallback(async () => {
+    if (pollingRef.current) return
+    pollingRef.current = true
+
+    try {
+      const nextHealth = await dependencies.getHealthUseCase.execute()
+      const fullEveryMs = supportVisibleRef.current ? FULL_REFRESH_SUPPORT_MS : FULL_REFRESH_RESULTS_MS
+      const changed =
+        changeSignature(nextHealth) !== signatureRef.current ||
+        (waitingRef.current && nextHealth.delivery_blocked === 0) ||
+        Date.now() - fullRefreshAtRef.current >= fullEveryMs
+      setHealth(nextHealth)
+      if (changed) await refresh()
+    } catch (err) {
+      setHealth(null)
+      signatureRef.current = ''
+      setError(err instanceof Error ? err.message : 'No se pudo consultar el estado del gateway')
+    } finally {
+      pollingRef.current = false
+    }
+  }, [dependencies, refresh])
+
+  const setSupportVisible = useCallback((visible: boolean) => {
+    supportVisibleRef.current = visible
+  }, [])
 
   const dispatchOutbox = useCallback(async () => {
     setDispatching(true)
@@ -296,6 +346,8 @@ export function useLisOperationsController() {
     error,
     setIncludeSuppressedAlerts,
     refresh,
+    poll,
+    setSupportVisible,
     dispatchOutbox,
     loadMessageDetail,
     clearMessageDetail,

@@ -52,7 +52,9 @@ class ReceiveLabMessageUseCase:
         drivers: InstrumentDriverRegistry | None = None,
         equipment_repository: EquipmentRepository | None = None,
         payload_builder: PayloadBuilder | None = None,
+        on_queued: Callable[[], None] | None = None,
     ) -> None:
+        self._on_queued = on_queued
         self._parser = parser
         self._ack_builder = ack_builder
         self._message_repository = message_repository
@@ -155,6 +157,8 @@ class ReceiveLabMessageUseCase:
                     sent_at=None,
                 )
             )
+            if self._on_queued is not None:
+                self._on_queued()
 
         ack = self._ack_builder.build(message=message, code="AR" if kind == "query" else "AA")
 
