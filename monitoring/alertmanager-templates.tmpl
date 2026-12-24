@@ -1,0 +1,15 @@
+{{ define "nexobio.alert.title" }}
+[{{ .Status | toUpper }}][{{ .CommonLabels.severity | toUpper }}] {{ .CommonLabels.alertname }}
+{{ end }}
+
+{{ define "nexobio.alert.body" }}
+Component: {{ .CommonLabels.component }}
+Transport: {{ .CommonLabels.transport }}
+
+{{ range .Alerts }}
+- Summary: {{ .Annotations.summary }}
+  Description: {{ .Annotations.description }}
+  StartsAt: {{ .StartsAt }}
+  EndsAt: {{ .EndsAt }}
+{{ end }}
+{{ end }}

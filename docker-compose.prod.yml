@@ -23,3 +23,40 @@ services:
       retries: 3
       start_period: 10s
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--app-dir", "src"]
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: solid-python-prometheus
+    profiles:
+      - monitoring
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus-alerts.yml:/etc/prometheus/prometheus-alerts.yml:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:latest
+    container_name: solid-python-alertmanager
+    profiles:
+      - monitoring
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/alertmanager-templates.tmpl:/etc/alertmanager/templates/alertmanager-templates.tmpl:ro
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+    restart: unless-stopped
+
+  alert-webhook:
+    image: mendhak/http-https-echo:37
+    container_name: solid-python-alert-webhook
+    profiles:
+      - monitoring
+    ports:
+      - "19093:8080"
+    restart: unless-stopped
