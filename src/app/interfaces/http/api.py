@@ -506,6 +506,7 @@ receive_lab_message_use_case = ReceiveLabMessageUseCase(
     metrics_collector=metrics_collector,
     equipment_repository=equipment_repository,
     payload_builder=build_result_payload if OUTBOX_TRANSPORT == "api" else None,
+    on_queued=lambda: _wake_outbox(),
 )
 list_lab_messages_use_case = ListLabMessagesUseCase(
     repository=lab_message_repository,
@@ -570,21 +571,34 @@ def _dispatch_outbox_once() -> DispatchOutboxResponse:
     )
 
 
-async def _outbox_loop(stop_event: asyncio.Event) -> None:
+# Set while the delivery loop runs, so a new result is sent without waiting for the interval.
+_outbox_wake: tuple[asyncio.AbstractEventLoop, asyncio.Event] | None = None
+
+
+def _wake_outbox() -> None:
+    if _outbox_wake is not None:
+        loop, event = _outbox_wake
+        loop.call_soon_threadsafe(event.set)
+
+
+async def _outbox_loop(stop_event: asyncio.Event, wake_event: asyncio.Event) -> None:
     while not stop_event.is_set():
+        wake_event.clear()
         try:
             await asyncio.to_thread(_dispatch_outbox_once)
         except Exception:
             # A database hiccup must not stop deliveries until the next restart.
             api_logger.exception("outbox dispatch cycle failed")
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=OUTBOX_DISPATCH_INTERVAL_SECONDS)
+            # The interval remains as the fallback that retries failed deliveries.
+            await asyncio.wait_for(wake_event.wait(), timeout=OUTBOX_DISPATCH_INTERVAL_SECONDS)
         except TimeoutError:
             continue
 
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    global _outbox_wake
     stop_outbox_event = asyncio.Event()
     outbox_task: asyncio.Task[None] | None = None
 
@@ -597,12 +611,16 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
         await lis_mllp_server.start()
 
     if outbox_enabled and OUTBOX_DISPATCH_INTERVAL_SECONDS > 0:
-        outbox_task = asyncio.create_task(_outbox_loop(stop_outbox_event))
+        wake_outbox_event = asyncio.Event()
+        _outbox_wake = (asyncio.get_running_loop(), wake_outbox_event)
+        outbox_task = asyncio.create_task(_outbox_loop(stop_outbox_event, wake_outbox_event))
 
     try:
         yield
     finally:
         stop_outbox_event.set()
+        _wake_outbox()
+        _outbox_wake = None
         if outbox_task is not None:
             await outbox_task
 
