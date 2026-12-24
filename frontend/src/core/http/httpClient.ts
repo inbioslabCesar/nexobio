@@ -1,16 +1,23 @@
 import { env } from '@/core/config/env'
 
+type RequestOptions = {
+  headers?: Record<string, string>
+}
+
 export class HttpClient {
-  async get<T>(path: string): Promise<T> {
-    const response = await fetch(`${env.apiUrl}${path}`)
+  async get<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const response = await fetch(`${env.apiUrl}${path}`, {
+      headers: options.headers,
+    })
     return this.handleResponse<T>(response)
   }
 
-  async post<T>(path: string, payload: unknown): Promise<T> {
+  async post<T>(path: string, payload: unknown, options: RequestOptions = {}): Promise<T> {
     const response = await fetch(`${env.apiUrl}${path}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...(options.headers ?? {}),
       },
       body: JSON.stringify(payload),
     })

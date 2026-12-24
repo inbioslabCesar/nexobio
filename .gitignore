@@ -9,3 +9,10 @@ __pycache__/
 .coverage
 htmlcov/
 .env
+
+# Generated packaging metadata
+*.egg-info/
+
+# Vendor manuals: kept locally, not published
+docs/*.pdf
+scripts/*.pdf

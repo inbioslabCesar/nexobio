@@ -1,0 +1,70 @@
+from abc import ABC, abstractmethod
+from datetime import datetime
+
+from app.domain.entities.outbox_audit_action import OutboxAuditAction
+from app.domain.entities.outbox_event import OutboxEvent
+
+
+class OutboxRepository(ABC):
+    @abstractmethod
+    def enqueue(self, event: OutboxEvent) -> OutboxEvent:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_pending(self, limit: int, now: datetime) -> list[OutboxEvent]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def mark_sent(self, event_id: str, sent_at: datetime) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def mark_retry(
+        self,
+        event_id: str,
+        attempts: int,
+        last_error: str,
+        next_attempt_at: datetime,
+    ) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def mark_dead_letter(self, event_id: str, attempts: int, last_error: str) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def count_pending(self, now: datetime) -> int:
+        raise NotImplementedError
+
+    @abstractmethod
+    def count_dead_letter(self) -> int:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_dead_letter(self, limit: int) -> list[OutboxEvent]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def requeue_dead_letter(self, event_id: str, now: datetime) -> bool:
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_dead_letter(self, event_id: str) -> OutboxEvent | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def requeue_dead_letter_batch(
+        self,
+        profile_id: str | None,
+        limit: int,
+        now: datetime,
+    ) -> int:
+        raise NotImplementedError
+
+    @abstractmethod
+    def append_audit_action(self, action: OutboxAuditAction) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_audit_actions(self, limit: int) -> list[OutboxAuditAction]:
+        raise NotImplementedError

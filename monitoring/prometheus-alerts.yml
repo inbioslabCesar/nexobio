@@ -1,0 +1,47 @@
+groups:
+  - name: lis-gateway-alerts
+    rules:
+      - alert: LisGatewayDispatchDeadLetterSpike
+        expr: sum by (transport) (increase(lis_dispatch_total{outcome="dead_lettered"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          component: lis-gateway
+        annotations:
+          summary: "Dead-letter detectado en dispatch ({{ $labels.transport }})"
+          description: "Se movieron eventos a DLQ en los ultimos 5m para transport={{ $labels.transport }}. Revisa /integrations/lis/outbox/dead-letter y auditoria de requeue."
+
+      - alert: LisGatewayDispatchRetryRateHigh
+        expr: |
+          (
+            sum by (transport) (increase(lis_dispatch_total{outcome="retried"}[10m]))
+            /
+            clamp_min(sum by (transport) (increase(lis_dispatch_total[10m])), 1)
+          ) > 0.25
+        for: 10m
+        labels:
+          severity: warning
+          component: lis-gateway
+        annotations:
+          summary: "Tasa de retry alta en dispatch ({{ $labels.transport }})"
+          description: "La proporcion de retries supero 25% por 10m para transport={{ $labels.transport }}. Posible degradacion de enlace o endpoint remoto."
+
+      - alert: LisGatewayDispatchLatencyP95High
+        expr: histogram_quantile(0.95, sum by (le) (rate(lis_dispatch_latency_ms_bucket[10m]))) > 800
+        for: 10m
+        labels:
+          severity: warning
+          component: lis-gateway
+        annotations:
+          summary: "Latencia P95 alta en dispatch"
+          description: "La latencia p95 de dispatch supera 800ms por 10m. Evalua conectividad, timeout de salida y salud del destino."
+
+      - alert: LisGatewayNoDispatchActivity
+        expr: increase(lis_dispatch_attempts_total[30m]) == 0
+        for: 30m
+        labels:
+          severity: info
+          component: lis-gateway
+        annotations:
+          summary: "Sin actividad de dispatch"
+          description: "No hubo intentos de dispatch en 30m. Verifica si es esperado segun carga operativa o scheduler de outbox."

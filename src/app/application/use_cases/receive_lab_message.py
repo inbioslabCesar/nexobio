@@ -1,0 +1,108 @@
+from app.application.dto.lab_integration_dto import LabMessageDTO, ReceiveLabMessageResultDTO
+from app.domain.entities.lab_message_record import LabMessageRecord
+from app.domain.entities.outbox_event import OutboxEvent
+from app.domain.exceptions import UnsupportedMessageTypeError
+from app.domain.repositories.instrument_profile_repository import InstrumentProfileRepository
+from app.domain.repositories.lab_message_repository import LabMessageRepository
+from app.domain.repositories.outbox_repository import OutboxRepository
+from app.domain.services.ack_builder import AckBuilder
+from app.domain.services.clock import Clock
+from app.domain.services.hl7_parser import Hl7Parser
+from app.domain.services.id_generator import IdGenerator
+from app.domain.services.metrics_collector import MetricsCollector
+
+
+class ReceiveLabMessageUseCase:
+    def __init__(
+        self,
+        parser: Hl7Parser,
+        ack_builder: AckBuilder,
+        message_repository: LabMessageRepository,
+        profile_repository: InstrumentProfileRepository,
+        id_generator: IdGenerator,
+        clock: Clock,
+        outbox_repository: OutboxRepository | None = None,
+        outbox_topic: str = "lis.inbound.raw",
+        metrics_collector: MetricsCollector | None = None,
+    ) -> None:
+        self._parser = parser
+        self._ack_builder = ack_builder
+        self._message_repository = message_repository
+        self._profile_repository = profile_repository
+        self._id_generator = id_generator
+        self._clock = clock
+        self._outbox_repository = outbox_repository
+        self._outbox_topic = outbox_topic
+        self._metrics_collector = metrics_collector
+
+    def execute(self, raw_payload: str, source_peer: str) -> ReceiveLabMessageResultDTO:
+        message = self._parser.parse(raw_payload)
+
+        sender_application = message.field("MSH", 3)
+        sender_facility = message.field("MSH", 4)
+        message_type = message.field("MSH", 9).split("^")[0] if message.field("MSH", 9) else ""
+
+        profile = self._profile_repository.find_matching(
+            sender_application=sender_application,
+            sender_facility=sender_facility,
+            message_type=message_type,
+        )
+
+        if profile is None:
+            raise UnsupportedMessageTypeError("no matching instrument profile")
+
+        if profile.supported_message_types and message_type not in profile.supported_message_types:
+            raise UnsupportedMessageTypeError(f"message type '{message_type}' is not allowed")
+
+        control_id = message.field("MSH", 10)
+        trigger_event = ""
+        msh9 = message.field("MSH", 9)
+        if msh9:
+            parts = msh9.split("^")
+            trigger_event = parts[1] if len(parts) > 1 else ""
+
+        record = LabMessageRecord(
+            record_id=self._id_generator.new_id(),
+            profile_id=profile.profile_id,
+            source_peer=source_peer,
+            control_id=control_id,
+            message_type=message_type,
+            trigger_event=trigger_event,
+            received_at=self._clock.now(),
+            raw_payload=raw_payload,
+        )
+
+        saved = self._message_repository.save(record)
+        if self._metrics_collector is not None:
+            self._metrics_collector.record_inbound_received(profile.profile_id)
+
+        if self._outbox_repository is not None:
+            now = self._clock.now()
+            self._outbox_repository.enqueue(
+                OutboxEvent(
+                    event_id=self._id_generator.new_id(),
+                    topic=f"{self._outbox_topic}.{profile.profile_id}",
+                    payload=raw_payload,
+                    status="pending",
+                    attempts=0,
+                    next_attempt_at=now,
+                    created_at=now,
+                    last_error=None,
+                    sent_at=None,
+                )
+            )
+
+        ack = self._ack_builder.build(message=message, code="AA")
+
+        return ReceiveLabMessageResultDTO(
+            message=LabMessageDTO(
+                record_id=saved.record_id,
+                profile_id=saved.profile_id,
+                source_peer=saved.source_peer,
+                control_id=saved.control_id,
+                message_type=saved.message_type,
+                trigger_event=saved.trigger_event,
+                received_at=saved.received_at,
+            ),
+            ack_payload=ack,
+        )

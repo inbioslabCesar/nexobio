@@ -1,7 +1,7 @@
-import { TasksPage } from '@/modules/tasks/presentation/pages/TasksPage'
+import { LisOperationsPage } from '@/modules/lis-ops/presentation/pages/LisOperationsPage'
 
 function App() {
-  return <TasksPage />
+  return <LisOperationsPage />
 }
 
 export default App
