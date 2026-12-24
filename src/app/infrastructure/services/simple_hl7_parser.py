@@ -1,3 +1,5 @@
+import re
+
 from app.domain.entities.hl7_message import Hl7Message, Hl7Segment
 from app.domain.exceptions import MalformedHl7MessageError
 from app.domain.services.hl7_parser import Hl7Parser
@@ -9,7 +11,8 @@ class SimpleHl7Parser(Hl7Parser):
         if not clean:
             raise MalformedHl7MessageError("payload is empty")
 
-        raw_segments = [seg for seg in clean.split("\r") if seg]
+        # HL7 separates segments with CR; some analyzers send CR+LF.
+        raw_segments = [seg for seg in re.split(r"[\r\n]+", clean) if seg]
         if not raw_segments:
             raise MalformedHl7MessageError("payload has no segments")
 
@@ -35,7 +38,7 @@ class SimpleHl7Parser(Hl7Parser):
             segments.append(Hl7Segment(name=name, fields=tuple(chunks[1:])))
 
         return Hl7Message(
-            raw=clean,
+            raw="\r".join(raw_segments),
             field_separator=field_separator,
             encoding_characters=encoding_characters,
             segments=tuple(segments),

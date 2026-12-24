@@ -46,3 +46,32 @@ def test_error_reply_carries_the_control_id() -> None:
     replies = asyncio.run(_exchange([MESSAGE.replace("ORU^R01", "ADT^A01").replace("B&E", "X")]))
 
     assert b"MSA|AR|7|" in replies[0]
+
+
+def test_accepts_frames_closed_without_cr_and_crlf_segments() -> None:
+    """What a real Hemax 53 sends: CR+LF between segments and EB without the final CR."""
+
+    async def exchange() -> list[bytes]:
+        api._seed_default_profiles()
+        server = AsyncMllpServer("127.0.0.1", 0, api.receive_lab_message_use_case)
+        await server.start()
+        assert server._server is not None
+        port = server._server.sockets[0].getsockname()[1]
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        replies = []
+        try:
+            for control_id, trailer in (("11", b"\x1c"), ("12", b"\x1c\r"), ("13", b"\x1c")):
+                header = f"MSH|^~\\&|Biotoo|HA-5000|LIS||2026||ORU^R01|{control_id}|P|2.3.1"
+                payload = header + "\r\nOBX|1|NM||WBC||5.43|10^9/L|3.50-9.50||||F\r\n"
+                writer.write(b"\x0b" + payload.encode() + trailer)
+                await writer.drain()
+                replies.append(await asyncio.wait_for(reader.readuntil(TRAILER), 3))
+        finally:
+            await asyncio.wait_for(server.stop(), 3)
+            writer.close()
+        return replies
+
+    replies = asyncio.run(exchange())
+
+    for control_id, reply in zip(("11", "12", "13"), replies, strict=True):
+        assert f"MSA|AA|{control_id}".encode() in reply

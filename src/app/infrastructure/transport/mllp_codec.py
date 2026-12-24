@@ -13,10 +13,14 @@ def frame_hl7(payload: str, encoding: str = "utf-8") -> bytes:
 def deframe_mllp(frame: bytes, encoding: str = "utf-8") -> str:
     if not frame.startswith(SB):
         raise MalformedHl7MessageError("MLLP frame has no start block")
-    if not frame.endswith(TRAILER):
+    # Some analyzers (Hemax 53) close the block with EB only, without the final CR.
+    if frame.endswith(TRAILER):
+        body = frame[len(SB) : -len(TRAILER)]
+    elif frame.endswith(EB):
+        body = frame[len(SB) : -len(EB)]
+    else:
         raise MalformedHl7MessageError("MLLP frame has invalid trailer")
 
-    body = frame[len(SB) : -len(TRAILER)]
     try:
         return body.decode(encoding)
     except UnicodeDecodeError as exc:

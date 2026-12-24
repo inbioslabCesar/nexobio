@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from app.application.use_cases.receive_lab_message import ReceiveLabMessageUseCase
 from app.domain.exceptions import MalformedHl7MessageError, UnsupportedMessageTypeError
 from app.domain.services.metrics_collector import MetricsCollector
-from app.infrastructure.transport.mllp_codec import TRAILER, deframe_mllp, frame_hl7
+from app.infrastructure.transport.mllp_codec import EB, deframe_mllp, frame_hl7
 
 logger = logging.getLogger("app.mllp")
 
@@ -75,7 +75,7 @@ class AsyncMllpServer:
             while True:
                 try:
                     frame = await asyncio.wait_for(
-                        reader.readuntil(TRAILER),
+                        reader.readuntil(EB),
                         timeout=self._read_timeout_seconds or None,
                     )
                 except TimeoutError:
@@ -88,6 +88,9 @@ class AsyncMllpServer:
                     writer.write(frame_hl7(ack, self._charset))
                     await writer.drain()
                     break
+
+                # The CR that may follow EB is left over at the start of the next read.
+                frame = frame.lstrip(b"\r\n")
 
                 if len(frame) > self._max_payload_bytes:
                     ack = self._error_ack("AR", "frame exceeds max payload size")
@@ -123,7 +126,7 @@ class AsyncMllpServer:
 
     def _control_id(self, frame: bytes) -> str:
         """Best-effort MSH-10, so the analyzer can tell which message failed."""
-        header = frame[1:].decode(self._charset, errors="replace").split("\r")[0]
+        header = frame[1:].decode(self._charset, errors="replace").split("\r")[0].rstrip("\n")
         fields = header.split("|")
         return fields[9] if len(fields) > 9 and fields[9] else "UNKNOWN"
 
