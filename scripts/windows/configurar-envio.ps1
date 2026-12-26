@@ -9,6 +9,9 @@ param(
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $envFile = Join-Path $DataDir "nexobio.env"
+if (-not (Test-Path $envFile)) {
+  throw "NexoBio no esta instalado en esta computadora ($env:COMPUTERNAME). Ejecutalo en la que esta conectada al analizador."
+}
 
 if (-not $Url) { $Url = (Read-Host "Direccion (https://tu-dominio/src/lis/api/resultados.php)").Trim() }
 if ($Url -notmatch '^(https://|http://(localhost|127\.0\.0\.1)[:/])') { throw "La direccion debe usar https." }
