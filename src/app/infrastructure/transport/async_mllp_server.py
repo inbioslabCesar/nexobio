@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from app.application.use_cases.receive_lab_message import ReceiveLabMessageUseCase
 from app.domain.exceptions import MalformedHl7MessageError, UnsupportedMessageTypeError
 from app.domain.services.metrics_collector import MetricsCollector
-from app.infrastructure.transport.mllp_codec import EB, deframe_mllp, frame_hl7
+from app.infrastructure.transport.mllp_codec import CR, EB, deframe_mllp, frame_hl7
 
 logger = logging.getLogger("app.mllp")
 
@@ -71,11 +71,21 @@ class AsyncMllpServer:
             client_socket.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
         self._clients.add(writer)
 
+        prefixed = False
+
+        def reply(ack: str) -> None:
+            if not prefixed:
+                writer.write(frame_hl7(ack, self._charset))
+                return
+            # Answer in the same framing and style the analyzer used.
+            block = frame_hl7(self._like_sender(ack, self._header(frame)), self._charset)
+            writer.write(len(block).to_bytes(4, "big") + block)
+
         try:
             while True:
                 try:
-                    frame = await asyncio.wait_for(
-                        reader.readuntil(EB),
+                    frame, prefixed = await asyncio.wait_for(
+                        self._read_frame(reader),
                         timeout=self._read_timeout_seconds or None,
                     )
                 except TimeoutError:
@@ -85,16 +95,13 @@ class AsyncMllpServer:
                 except asyncio.LimitOverrunError:
                     logger.error("mllp_frame_too_large peer=%s", source_peer)
                     ack = self._error_ack("AR", "frame exceeds max payload size")
-                    writer.write(frame_hl7(ack, self._charset))
+                    reply(ack)
                     await writer.drain()
                     break
 
-                # The CR that may follow EB is left over at the start of the next read.
-                frame = frame.lstrip(b"\r\n")
-
                 if len(frame) > self._max_payload_bytes:
                     ack = self._error_ack("AR", "frame exceeds max payload size")
-                    writer.write(frame_hl7(ack, self._charset))
+                    reply(ack)
                     await writer.drain()
                     continue
 
@@ -119,17 +126,61 @@ class AsyncMllpServer:
                     control_id = self._control_id(frame)
                     ack = self._error_ack("AE", "internal processing error", control_id)
 
-                writer.write(frame_hl7(ack, self._charset))
+                reply(ack)
                 await writer.drain()
         finally:
             self._clients.discard(writer)
             writer.close()
             await writer.wait_closed()
 
+    async def _read_frame(self, reader: asyncio.StreamReader) -> tuple[bytes, bool]:
+        """Next block up to EB, and whether it came with a length prefix.
+
+        Genrui analyzers put a 4-byte big-endian length before each MLLP block. Its
+        first byte is zero for any size we accept, which plain MLLP never starts with.
+        """
+        first = await reader.readexactly(1)
+        # The CR that may follow EB is left over from the previous block.
+        while first in (b"\r", b"\n"):
+            first = await reader.readexactly(1)
+
+        if first == b"\x00":
+            length = int.from_bytes(first + await reader.readexactly(3), "big")
+            if length > self._max_payload_bytes:
+                raise asyncio.LimitOverrunError("frame exceeds max payload size", 0)
+            block = await reader.readexactly(length)
+            return block.rstrip(CR), True
+
+        if first == EB:
+            return first, False
+        return first + await reader.readuntil(EB), False
+
+    @staticmethod
+    def _like_sender(ack: str, incoming: list[str]) -> str:
+        """The reply a Genrui KT-40 accepts, verified on the device.
+
+        Its own sender and trailing header fields, its control ID, an accepted text
+        in MSA and every segment ended by CR.
+        """
+        header, *segments = ack.split("\r")
+        fields = header.split("|")
+        if len(incoming) > 11:
+            fields = [*fields[:2], *incoming[2:4], "", "", *fields[6:12], *incoming[12:]]
+            fields[9] = incoming[9]  # MSH-10
+        segments = [
+            f"{segment}|Message accepted|||0|" if segment.startswith("MSA|AA|") else segment
+            for segment in segments
+        ]
+        return "\r".join(["|".join(fields), *segments, ""])
+
+    def _header(self, frame: bytes) -> list[str]:
+        """MSH fields of a received block, so MSH-n is at index n - 1."""
+        header = frame[1:].decode(self._charset, errors="replace").split("\r")[0]
+        return header.rstrip("\n\x1c").split("|")
+
     def _control_id(self, frame: bytes) -> str:
         """Best-effort MSH-10, so the analyzer can tell which message failed."""
-        header = frame[1:].decode(self._charset, errors="replace").split("\r")[0].rstrip("\n")
-        fields = header.split("|")
+        fields = self._header(frame)
         return fields[9] if len(fields) > 9 and fields[9] else "UNKNOWN"
 
     def _error_ack(self, code: str, text: str, control_id: str = "UNKNOWN") -> str:

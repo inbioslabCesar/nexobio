@@ -9,7 +9,7 @@ from app.domain.entities.instrument_result import InstrumentResult, MessageKind,
 from app.domain.services.instrument_driver import InstrumentDriver
 
 _QC_SERVICE_CODES = {"00003", "00004", "00005", "00006", "00007", "00008"}
-_FLAG_ALIASES = {"↑": "H", "↓": "L"}
+_FLAG_ALIASES = {"↑": ("H",), "↓": ("L",), "RH": ("R", "H"), "RL": ("R", "L")}
 _RANGE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\s*$")
 
 # The type is taken from the content: the Hemax 53 labels its BMP files as "png".
@@ -30,6 +30,9 @@ class Hl7FieldMap:
     service: int = 4
     observed_at: int = 7
     patient_id: int = 3
+    sample_id_segment: str = "OBR"
+    # Upper case with "_" for "-", so the same test has one code across analyzers.
+    normalize_codes: bool = False
 
 
 class Hl7FieldMapDriver(InstrumentDriver):
@@ -49,7 +52,7 @@ class Hl7FieldMapDriver(InstrumentDriver):
         fields = self._map
         return InstrumentResult(
             kind=self.message_kind(message),
-            sample_id=self._text(message.field("OBR", fields.sample_id)),
+            sample_id=self._text(message.field(fields.sample_id_segment, fields.sample_id)),
             service=self._text(message.field("OBR", fields.service)),
             observed_at=message.field("OBR", fields.observed_at),
             patient_id=self._text(message.field("PID", fields.patient_id)),
@@ -72,16 +75,21 @@ class Hl7FieldMapDriver(InstrumentDriver):
         value = "" if is_image else self._text(at(self._map.value))
         reference_range = at(self._map.reference_range)
 
+        code = identifier[0] or name
+        if self._map.normalize_codes:
+            code = code.upper().replace("-", "_")
+
         return Observation(
-            code=identifier[0] or name,
+            code=code,
             name=name or identifier[0],
             value=value,
             units=at(self._map.units).replace("10*", "10^"),
             reference_range=reference_range,
             flags=tuple(
-                _FLAG_ALIASES.get(flag.strip(), flag.strip().upper())
+                expanded
                 for flag in at(self._map.flags).split("~")
                 if flag.strip()
+                for expanded in _FLAG_ALIASES.get(flag.strip(), (flag.strip().upper(),))
             ),
             out_of_range=self._out_of_range(value, reference_range),
             status=at(self._map.status),
@@ -95,13 +103,26 @@ class Hl7FieldMapDriver(InstrumentDriver):
         parts = encapsulated.split("^")
         if len(parts) < 5 or parts[3].lower() != "base64":
             return ""
+        data = parts[4]
+        mime_type = Hl7FieldMapDriver._image_type(data)
+        if not mime_type:
+            # Genrui sends the base64 text written again as hexadecimal.
+            try:
+                data = bytes.fromhex(data).decode("ascii")
+            except ValueError:
+                return ""
+            mime_type = Hl7FieldMapDriver._image_type(data)
+        return f"data:{mime_type};base64,{data}" if mime_type else ""
+
+    @staticmethod
+    def _image_type(data: str) -> str:
         try:
-            content = base64.b64decode(parts[4], validate=True)
+            content = base64.b64decode(data, validate=True)
         except (binascii.Error, ValueError):
             return ""
         for signature, mime_type in _IMAGE_SIGNATURES.items():
             if content.startswith(signature):
-                return f"data:{mime_type};base64,{parts[4]}"
+                return mime_type
         return ""
 
     @staticmethod
