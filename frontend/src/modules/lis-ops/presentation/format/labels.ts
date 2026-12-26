@@ -1,6 +1,7 @@
 const EQUIPMENT_NAMES: Record<string, string> = {
   'hemax53-ha5000': 'Hemax 53',
   hemax53: 'Hemax 53',
+  'genrui-kt40': 'Genrui KT-40',
 }
 
 const TEST_NAMES: Record<string, string> = {
@@ -33,6 +34,12 @@ const TEST_NAMES: Record<string, string> = {
   'ALY#': 'Linfocitos atípicos (absoluto)',
   'IG%': 'Granulocitos inmaduros %',
   'IG#': 'Granulocitos inmaduros (absoluto)',
+  'MID%': 'Células intermedias %',
+  'MID#': 'Células intermedias (absoluto)',
+  'GRAN%': 'Granulocitos %',
+  'GRAN#': 'Granulocitos (absoluto)',
+  PDW_CV: 'Ancho de distribución plaquetaria (CV)',
+  PDW_SD: 'Ancho de distribución plaquetaria (SD)',
 }
 
 export function equipmentName(profileId: string): string {

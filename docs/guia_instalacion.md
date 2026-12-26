@@ -129,6 +129,39 @@ EMPRESA=NOMBRE php scripts/lis_configurar.php equipos activar hemax53-ha5000@192
 6. En `base-php`: **Resultados de equipos** → Aceptar marcados → guardar → validar → imprimir el PDF.
 7. Compara los valores con los del Hemax.
 
+## Genrui KT-40 (3 diferenciales)
+
+Los pasos del servidor y de la laptop son los mismos. Cambia lo siguiente.
+
+**En el equipo**, pantalla de comunicación (anota antes lo que tenía):
+
+| Campo | Valor |
+|---|---|
+| Dirección IP | `192.168.50.3` |
+| Máscara | `255.255.255.0` |
+| Puerta por omisión | `192.168.50.1` |
+| Protocolo | `HL7` |
+| IP y puerto del LIS | `192.168.50.1`, `6661` |
+| Transmisión sincrónica ACK | marcada, 10 segundos |
+| Comunicación automática | marcada |
+| Recuperación automática desde LIS | sin marcar |
+| Histogramas | `Bitmap` |
+
+Si cambiar la fecha del equipo provoca errores de reactivo, devuélvela a la anterior.
+
+**En el servidor:**
+
+```bash
+EMPRESA=NOMBRE php scripts/lis_configurar.php equivalencias NUMERO genrui-kt40
+EMPRESA=NOMBRE php scripts/lis_configurar.php equipos activar genrui-kt40@192.168.50.3
+```
+
+Deben salir **10** equivalencias. El equipo se puede activar después de que envíe su primera muestra.
+
+El diferencial (segmentados, linfocitos y monocitos) aparece **sin marcar** en "Resultados de equipos": Gran% incluye eosinófilos y basófilos, y MID% agrupa monocitos, eosinófilos y basófilos. El laboratorio decide en cada resultado si lo usa.
+
+Con varios analizadores se usa una sola laptop y un switch.
+
 ## 5. Antes de despedirte
 
 - [ ] **Reinicia la laptop** y comprueba que NexoBio abre solo y muestra "Todo funciona".
@@ -162,7 +195,8 @@ El archivo `C:\ProgramData\NexoBio\nexobio.env` tiene claves: no lo fotografíes
 
 ## Límites actuales
 
-- Solo está soportado el Hemax 53. Otro analizador necesita su manual o una corrida de muestra.
+- Están soportados el Hemax 53 y el Genrui KT-40. Otro analizador necesita su manual o una corrida de muestra.
+- Solo conexión por red con HL7: no hay ASTM ni puerto serial.
 - La pantalla de NexoBio solo se abre en la laptop, porque no tiene inicio de sesión.
 - No hay copia de seguridad automática de la laptop. Los resultados aceptados quedan en `base-php`.
 - El cobro del módulo desde el panel del engineer está pendiente.

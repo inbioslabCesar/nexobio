@@ -23,6 +23,11 @@ _DRIVERS: tuple[InstrumentDriver, ...] = (
             patient_id=2,
         ),
     ),
+    # Genrui KT-40 (3-part): standard OBX positions, sample ID typed into PID-3.
+    Hl7FieldMapDriver(
+        "genrui-kt40",
+        Hl7FieldMap(sample_id_segment="PID", patient_id=2, normalize_codes=True),
+    ),
 )
 
 

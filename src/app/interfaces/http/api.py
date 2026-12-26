@@ -450,6 +450,19 @@ def _default_profiles() -> list[InstrumentProfile]:
             outbound_timeout_seconds=5.0,
             driver="hemax53-ha5000",
         ),
+        InstrumentProfile(
+            profile_id="genrui-kt40",
+            name="Genrui KT-40",
+            sender_application="Genrui",
+            sender_facility="KT-40",
+            hl7_version="2.3.1",
+            charset="UNICODE UTF-8",
+            supported_message_types=("ORU", "ORM"),
+            outbound_transport="none",
+            outbound_target=None,
+            outbound_timeout_seconds=5.0,
+            driver="genrui-kt40",
+        ),
     ]
 
 
